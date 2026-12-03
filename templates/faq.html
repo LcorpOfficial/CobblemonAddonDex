@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}FAQ | {{ site_name }}{% endblock %}
+{% block content %}
+<section class="hero compact">
+  <h1>FAQ</h1>
+</section>
+
+<section class="faq-list">
+  <article class="panel">
+    <h2>Where does the data come from?</h2>
+    <p>Official Cobblemon source provides the base data. Enabled addons supply changes and determine which Pokémon appear in browse and search.</p>
+  </article>
+  <article class="panel">
+    <h2>Can this handle forms?</h2>
+    <p>Yes. Addon forms inherit base species data where appropriate. If a disabled addon supplied your selected form, the entry returns to the current default form.</p>
+  </article>
+  <article class="panel">
+    <h2>How should I self-host?</h2>
+    <p>Run with Flask directly for development, then use a WSGI server + reverse proxy for production.</p>
+  </article>
+</section>
+{% endblock %}

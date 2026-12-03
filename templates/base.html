@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ site_name }}{% endblock %}</title>
+  <link rel="icon" href="{{ site_logo_url }}" type="image/png">
+  <link rel="shortcut icon" href="{{ site_logo_url }}" type="image/png">
+  <link rel="apple-touch-icon" href="{{ site_logo_url }}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Addon Dex">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#152134">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest', v=site_asset_version) }}">
+  {% if request.endpoint not in ('dictionary', 'dictionary_entry') %}
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="modulepreload" href="https://unpkg.com/@google/model-viewer@4.3.1/dist/model-viewer.min.js">
+  {% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=site_asset_version) }}">
+  {% if request.endpoint not in ('dictionary', 'dictionary_entry') %}
+  <script type="module" src="https://unpkg.com/@google/model-viewer@4.3.1/dist/model-viewer.min.js"></script>
+  {% endif %}
+</head>
+<body class="{% block body_class %}{% endblock %}" {% block body_style %}{% endblock %}>
+  <header class="site-header">
+    <div class="brand">
+      <a href="{{ url_for('home') }}" aria-label="Home">
+        <img class="site-logo" src="{{ site_logo_url }}" alt="{{ site_name }} logo" loading="eager" decoding="async">
+      </a>
+      <a class="brand-name" href="{{ url_for('home') }}">{{ site_name }}</a>
+    </div>
+    {% if request.endpoint == "dex_entry" %}
+    <div class="site-header-search-wrap">
+      <form action="{{ url_for('browse') }}" method="get" class="site-header-search" autocomplete="off">
+        <input name="q" type="search" placeholder="Search dex" data-live-search-target="site-header-suggestions">
+        <button type="submit">Search</button>
+      </form>
+      <div id="site-header-suggestions" class="suggestions"></div>
+    </div>
+    {% endif %}
+    <nav class="nav">
+      <a href="{{ url_for('home') }}">Home</a>
+      <a href="{{ url_for('browse') }}">Browse</a>
+      <a href="{{ url_for('dictionary') }}" {% if request.endpoint in ('dictionary', 'dictionary_entry') %}aria-current="page"{% endif %}>Dictionary</a>
+      <details class="addon-config" id="addon-config">
+        <summary>Addons {{ enabled_addons|length }}/{{ configured_addons|length }}</summary>
+        <div class="addon-panel">
+          <p class="addon-intro">Choose which addons contribute to your dex.</p>
+          {% if configured_addons %}
+          <div class="addon-actions">
+            <button class="share-btn" type="button" data-addon-select="all">Enable all</button>
+            <button class="share-btn" type="button" data-addon-select="none">Disable all</button>
+          </div>
+          <div class="addon-list">
+            {% for addon in configured_addons %}
+            <label class="addon-option">
+              <img src="{{ url_for('addon_icon', addon_id=addon.id) }}" alt="" width="44" height="44" loading="lazy">
+              <span class="addon-label"><strong>{{ addon.name }}</strong>{% for warning in addon.warnings %}<small>{{ warning }}</small>{% endfor %}</span>
+              <input type="checkbox" name="enabled_addon" value="{{ addon.id }}" {% if addon.id in enabled_addons %}checked{% endif %}>
+            </label>
+            {% endfor %}
+          </div>
+          <p class="addon-help">Later addons in this list take priority. Your choices are saved in this browser.</p>
+          <noscript><p>Enable JavaScript to change addon selections.</p></noscript>
+          {% else %}
+          <p>No addons installed yet.</p>
+          {% endif %}
+          <p id="addon-status" role="status" aria-live="polite"></p>
+        </div>
+      </details>
+    </nav>
+  </header>
+  <script src="{{ url_for('static', filename='js/addons.js', v=site_asset_version) }}"></script>
+
+  <main class="content">
+    {% for warning in addon_warnings %}<p class="addon-notice" role="status">{{ warning }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    Site icon by <a href="https://www.flaticon.com/authors/roundicons-freebies">Roundicons Freebies</a> on <a href="https://www.flaticon.com/">Flaticon</a>.
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/app.js', v=site_asset_version) }}"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/service-worker.js?v={{ site_asset_version }}").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

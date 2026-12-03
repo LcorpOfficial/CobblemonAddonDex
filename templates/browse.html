@@ -1,0 +1,359 @@
+{% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
+{% block title %}Browse | {{ site_name }}{% endblock %}
+{% block content %}
+<section class="hero compact">
+  <h1>Browse Dex Entries</h1>
+  <form action="{{ url_for('browse') }}" method="get" class="search-form combo-search-form" autocomplete="off" data-combo-search-form>
+    <div class="combo-search-main">
+      <input name="q" type="search" value="{{ query }}" placeholder="Filter by species, form, type, ability, move, drop, or region" data-live-search-target="browse-search-suggestions">
+      <button type="submit">Apply</button>
+      <a class="share-btn" href="{{ url_for('browse') }}">Reset</a>
+    </div>
+    <div class="filter-separator" aria-hidden="true"></div>
+    <details class="browse-filters" data-browse-filters{% if sightings_link %} data-force-open{% endif %} open>
+      <summary>Filters</summary>
+      <div class="browse-filter-content">
+        <div class="filter-row">
+          <input type="hidden" name="include_forms" value="0">
+          <label class="scope-chip">
+            <input type="checkbox" name="include_forms" value="1" {% if include_forms %}checked{% endif %}>
+            <span>Include forms</span>
+          </label>
+        </div>
+        <div class="filter-row">
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="all" {% if "all" in selected_scopes %}checked{% endif %}>
+            <span>All</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="name" {% if "name" in selected_scopes %}checked{% endif %}>
+            <span>Name/Form</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="type" {% if "type" in selected_scopes %}checked{% endif %}>
+            <span>Type</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="ability" {% if "ability" in selected_scopes %}checked{% endif %}>
+            <span>Ability</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="moves" {% if "moves" in selected_scopes %}checked{% endif %}>
+            <span>Moves</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="drops" {% if "drops" in selected_scopes %}checked{% endif %}>
+            <span>Drops</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="evolution" {% if "evolution" in selected_scopes %}checked{% endif %}>
+            <span>Evolution</span>
+          </label>
+          <label class="scope-chip">
+            <input type="checkbox" name="scope" value="region" {% if "region" in selected_scopes %}checked{% endif %}>
+            <span>Region</span>
+          </label>
+        </div>
+        <div class="combo-filter-grid">
+          {% for key, label, param in [('ride_styles', 'Ride styles', 'ride_style'), ('ride_seats', 'Seat count', 'ride_seats')] %}
+            <details class="combo-picker" data-combo-picker>
+              <summary><span>{{ label }}</span><span class="combo-picker-count" data-picker-count>Any</span></summary>
+              <div class="combo-picker-panel">
+                <input class="combo-option-search" type="search" placeholder="Search {{ label|lower }}" data-option-filter>
+                <div class="combo-option-list">
+                  {% for option in filter_options[key] %}
+                    <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                      <input type="checkbox" name="{{ param }}" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                      <span>{{ option.label }}</span>
+                    </label>
+                  {% else %}
+                    <p class="statline">No {{ label|lower }} available.</p>
+                  {% endfor %}
+                </div>
+              </div>
+            </details>
+          {% endfor %}
+          <details class="combo-picker" data-combo-picker data-move-picker>
+            <summary>
+              <span>Moves</span>
+              <span class="combo-picker-count" data-picker-count>Any</span>
+            </summary>
+            <div class="combo-picker-panel">
+              <input class="combo-option-search" type="search" placeholder="Search moves" data-option-filter>
+              <div class="combo-option-list">
+                {% for option in filter_options.moves %}
+                  <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                    <input type="checkbox" name="move" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                    <span>{{ option.label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
+
+          <details class="combo-picker" data-combo-picker>
+            <summary>
+              <span>Abilities</span>
+              <span class="combo-picker-count" data-picker-count>Any</span>
+            </summary>
+            <div class="combo-picker-panel">
+              <input class="combo-option-search" type="search" placeholder="Search abilities" data-option-filter>
+              <div class="combo-option-list">
+                {% for option in filter_options.abilities %}
+                  <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                    <input type="checkbox" name="ability" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                    <span>{{ option.label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
+
+          <details class="combo-picker" data-combo-picker>
+            <summary>
+              <span>Drops</span>
+              <span class="combo-picker-count" data-picker-count>Any</span>
+            </summary>
+            <div class="combo-picker-panel">
+              <input class="combo-option-search" type="search" placeholder="Search dropped items" data-option-filter>
+              <div class="combo-option-list">
+                {% for option in filter_options.drops %}
+                  <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                    <input type="checkbox" name="drop" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                    <span>{{ option.label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
+
+          {% if filter_options['items'] %}
+          <details class="combo-picker" data-combo-picker>
+            <summary><span>Item usage</span><span class="combo-picker-count" data-picker-count>Any</span></summary>
+            <div class="combo-picker-panel">
+              <input class="combo-option-search" type="search" placeholder="Search items" data-option-filter>
+              <p class="statline">Includes drops, evolution requirements, interactions and cosmetics.</p>
+              <div class="combo-option-list">
+                {% for option in filter_options['items'] %}
+                  <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}" title="{{ option.value }}">
+                    <input type="checkbox" name="item" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                    <span>{{ option.label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
+          {% endif %}
+
+          <details class="combo-picker combo-picker--types" data-combo-picker data-max-selected="2">
+            <summary>
+              <span>Types</span>
+              <span class="combo-picker-count" data-picker-count>Any</span>
+            </summary>
+            <div class="combo-picker-panel combo-picker-panel--types">
+              <input class="combo-option-search" type="search" placeholder="Search types" data-option-filter>
+              <div class="combo-option-list combo-option-list--types">
+                {% for option in filter_options.types %}
+                  <label class="combo-option type-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                    <input type="checkbox" name="type" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                    <span class="type-pill type-{{ option.meta.key }}">
+                      <span class="type-icon">
+                        <img src="{{ option.meta.icon_url }}" alt="{{ option.label }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                      </span>
+                      <span class="type-name">{{ option.label }}</span>
+                    </span>
+                  </label>
+                {% endfor %}
+              </div>
+            </div>
+          </details>
+
+          {% if filter_options.regions %}
+            <details class="combo-picker" data-combo-picker>
+              <summary>
+                <span>Regions</span>
+                <span class="combo-picker-count" data-picker-count>Any</span>
+              </summary>
+              <div class="combo-picker-panel">
+                <input class="combo-option-search" type="search" placeholder="Search regions" data-option-filter>
+                <div class="combo-option-list">
+                  {% for option in filter_options.regions %}
+                    <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                      <input type="checkbox" name="region" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                      <span>{{ option.label }}</span>
+                    </label>
+                  {% endfor %}
+                </div>
+              </div>
+            </details>
+          {% endif %}
+        </div>
+
+        <fieldset class="move-method-filters" data-move-method-filters{% if not has_selected_moves %} hidden{% endif %}>
+          <legend>Move learn methods</legend>
+          <p class="statline">Each selected move must be available through at least one checked method.</p>
+          <input type="hidden" name="move_method" value="">
+          <div class="filter-row">
+            {% for option in move_method_options %}
+              <label class="scope-chip">
+                <input type="checkbox" name="move_method" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                <span>{{ option.label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <details class="sightings-filters" id="sightings-filters" data-sightings-filters{% if sightings_open %} open{% endif %}{% if sightings_link %} data-force-open{% endif %}>
+          <summary>Sightings search</summary>
+          <div class="browse-filter-content">
+            <p class="statline">Find Pokémon with matching sighting requirements. Selections within a field match any; different fields must match the same sighting. Biome-tag searches follow tag inheritance, without matching unrelated tags through overlapping biomes. Ranges include overlapping requirements.</p>
+            {% for tag in sighting_biome_tags %}
+              <input type="hidden" name="sighting_biome_tag" value="{{ tag }}">
+            {% endfor %}
+            <div class="combo-filter-grid">
+              {% for filter in sighting_filters %}
+                <details class="combo-picker{% if filter.key in ['biome', 'structure', 'block'] %} combo-picker--sighting-resource{% endif %}" data-combo-picker{% if filter.boolean %} data-max-selected="1"{% endif %}>
+                  <summary><span>{{ filter.label }}</span><span class="combo-picker-count" data-picker-count>Any</span></summary>
+                  <div class="combo-picker-panel">
+                    <input class="combo-option-search" type="search" placeholder="Search {{ filter.label|lower }}" aria-label="Search {{ filter.label|lower }}" data-option-filter>
+                    <div class="combo-option-list">
+                      {% for option in filter.options %}
+                        <label class="combo-option" data-option-label="{{ option.label|lower }}" data-option-display="{{ option.label }}">
+                          <input type="checkbox" name="{{ filter.param }}" value="{{ option.value }}" {% if option.selected %}checked{% endif %}>
+                          <span>{{ option.label }}</span>
+                        </label>
+                      {% else %}
+                        <p class="statline">No {{ filter.label|lower }} requirements available.</p>
+                      {% endfor %}
+                    </div>
+                  </div>
+                </details>
+              {% endfor %}
+            </div>
+            <p class="statline">Preferred Blocks includes required surface blocks and needed nearby blocks.</p>
+            <div class="stat-filter-grid">
+              {% for range in sighting_ranges %}
+                <div class="stat-filter" data-stat-range>
+                  <div class="stat-filter-head"><span>{{ range.label }}</span></div>
+                  <div class="range-pair">
+                    <input type="range" name="{{ range.min_param }}" min="{{ range.floor }}" max="{{ range.ceiling }}" value="{{ range.min }}" data-range-min aria-label="{{ range.label }} minimum">
+                    <input type="range" name="{{ range.max_param }}" min="{{ range.floor }}" max="{{ range.ceiling }}" value="{{ range.max }}" data-range-max aria-label="{{ range.label }} maximum">
+                  </div>
+                  <div class="stat-number-pair">
+                    <label><span>Min</span><input type="number" min="{{ range.floor }}" max="{{ range.ceiling }}" value="{{ range.min }}" data-range-min-number aria-label="{{ range.label }} minimum value"></label>
+                    <label><span>Max</span><input type="number" min="{{ range.floor }}" max="{{ range.ceiling }}" value="{{ range.max }}" data-range-max-number aria-label="{{ range.label }} maximum value"></label>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </details>
+
+        <details class="stats-filters" data-stats-filters open>
+          <summary>Stats</summary>
+          <div class="browse-filter-content">
+            <div class="stat-filter-grid">
+              {% for stat in stat_filters %}
+                <div class="stat-filter" data-stat-range>
+                  <div class="stat-filter-head">
+                    <span>{{ stat.label }}</span>
+                  </div>
+                  <div class="range-pair">
+                    <input type="range" name="{{ stat.min_param }}" min="0" max="{{ stat.ceiling }}" value="{{ stat.min }}" data-range-min aria-label="{{ stat.label }} minimum">
+                    <input type="range" name="{{ stat.max_param }}" min="0" max="{{ stat.ceiling }}" value="{{ stat.max }}" data-range-max aria-label="{{ stat.label }} maximum">
+                  </div>
+                  <div class="stat-number-pair">
+                    <label>
+                      <span>Min</span>
+                      <input type="number" min="0" max="{{ stat.ceiling }}" value="{{ stat.min }}" data-range-min-number aria-label="{{ stat.label }} minimum value">
+                    </label>
+                    <label>
+                      <span>Max</span>
+                      <input type="number" min="0" max="{{ stat.ceiling }}" value="{{ stat.max }}" data-range-max-number aria-label="{{ stat.label }} maximum value">
+                    </label>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        </details>
+
+      </div>
+    </details>
+
+    <fieldset class="sort-panel">
+      <legend>Sort by</legend>
+      <div class="sort-controls">
+        {% for option in sort_options %}
+          <label class="sort-chip">
+            <input type="radio" name="sort" value="{{ option.value }}" {% if option.value == sort_key %}checked{% endif %}>
+            <span>{{ option.label }}</span>
+          </label>
+        {% endfor %}
+        <label class="sort-direction-chip" data-sort-direction-toggle>
+          <input type="checkbox" name="sort_dir" value="desc" {% if sort_dir == "desc" %}checked{% endif %}>
+          <span data-sort-direction-label>{% if sort_dir == "desc" %}Descending{% else %}Ascending{% endif %}</span>
+        </label>
+      </div>
+    </fieldset>
+  </form>
+  <div id="browse-search-suggestions" class="suggestions"></div>
+</section>
+
+<section>
+  {{ pagination(page, total_pages, prev_page_url, next_page_url, 'Browse pages', top=true) }}
+  <div class="grid">
+    {% for entry in entries %}
+      <article class="card">
+        <a class="card-block-link dex-card" href="{% if entry.form_is_base %}{{ url_for('dex_entry', entry_slug=entry.species_slug) }}{% else %}{{ url_for('dex_entry', entry_slug=entry.species_slug, form=entry.form_slug) }}{% endif %}">
+          <div class="dex-card-head">
+            <h3>{{ entry.species_display_name }}{% if not entry.form_is_base %} <span class="muted">({{ entry.form_name }})</span>{% endif %}</h3>
+            <p class="dex-card-number">#{{ entry.dex_number }}</p>
+          </div>
+          <div class="dex-card-image">
+            {% if entry.model_url %}
+              <model-viewer
+                class="pokemon-model-viewer is-card"
+                src="{{ entry.model_url }}"
+                poster="{{ entry.image_url }}"
+                camera-orbit="200deg 85deg 130%"
+                loading="lazy"
+                reveal="auto"
+                data-model-play="paused"
+                data-model-aim="idle"
+                alt="{{ entry.species_display_name }}{{ entry.form_display_suffix }} model"
+              ></model-viewer>
+            {% else %}
+              <img src="{{ entry.image_url }}" alt="{{ entry.species_display_name }}{{ entry.form_display_suffix }}" loading="lazy" decoding="async">
+            {% endif %}
+          </div>
+          <div class="type-list dex-card-types">
+            {% if entry.type_1_meta.name %}
+              <span class="type-pill type-{{ entry.type_1_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_1_meta.icon_url }}" alt="{{ entry.type_1_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_1_meta.name }}</span>
+              </span>
+            {% endif %}
+            {% if entry.type_2_meta.name %}
+              <span class="type-pill type-{{ entry.type_2_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_2_meta.icon_url }}" alt="{{ entry.type_2_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_2_meta.name }}</span>
+              </span>
+            {% endif %}
+          </div>
+        </a>
+      </article>
+    {% else %}
+      <p>No matches found{% if query %} for "{{ query }}"{% endif %}.</p>
+    {% endfor %}
+  </div>
+  <p class="statline">Showing {% if total_matches %}{{ ((page - 1) * per_page) + 1 }}-{{ ((page - 1) * per_page) + (entries|length) }}{% else %}0{% endif %} of {{ total_matches }}</p>
+  {{ pagination(page, total_pages, prev_page_url, next_page_url, 'Browse pages') }}
+</section>
+{% endblock %}
+

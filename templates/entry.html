@@ -1,0 +1,765 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.species_display_name }}{% if not entry.form_is_base %} ({{ entry.form_name }}){% endif %} | {{ site_name }}{% endblock %}
+{% block body_class %}entry-page{% endblock %}
+{% block body_style %}style="--entry-type-1: {{ entry.type_1_meta.color or '#6ca892' }}; --entry-type-2: {{ entry.type_2_meta.color or entry.type_1_meta.color or '#6ca892' }};"{% endblock %}
+{% block content %}
+{% if base_only %}<p class="addon-notice">No enabled addon changes this Pokémon. Showing base Cobblemon data.</p>{% endif %}
+{% set forms_list = forms if forms is defined and forms else [entry] %}
+{% macro battle_reference(section, id, name, description) -%}
+  {% set href = dictionary_entry_url(section, id) %}
+  {% if href %}<a class="tooltip-search-link" href="{{ href }}" title="{{ description or name }}">{{ name }}</a>{% else %}{{ name or 'None' }}{% endif %}
+{%- endmacro %}
+{% macro interaction_item(item) -%}
+  {% set href = dictionary_entry_url('held_items', item) %}
+  {% set tag = 'a' if href else 'span' %}
+  <{{ tag }} class="interaction-item"{% if href %} href="{{ href }}"{% endif %}{% if item.condition_id or item.item_name %} title="{{ item.condition_id or item.item_name }}"{% endif %}>
+    {% if item.icon_url %}<img src="{{ item.icon_url }}" alt="" width="36" height="36" loading="lazy" decoding="async">{% endif %}
+    <span>{{ item.display_name }}{% if item.quantity and item.quantity != '1' %} <span class="muted">×{{ item.quantity }}</span>{% endif %}</span>
+  </{{ tag }}>
+{%- endmacro %}
+{% macro evolution_requirement(requirement) -%}
+  {% set href = dictionary_entry_url('held_items', requirement) if requirement.item_id else dictionary_entry_url('moves', requirement.move_id) if requirement.move_id else '' %}
+  {% set tag = 'a' if href else 'span' %}
+  <{{ tag }} class="evo-requirement-chip evo-requirement-chip--{{ requirement.kind }}"{% if href %} href="{{ href }}"{% endif %}{% if requirement.tooltip %} title="{{ requirement.tooltip }}"{% endif %}>{% if requirement.icon_url %}<img class="evo-item-icon" src="{{ requirement.icon_url }}" alt="" width="24" height="24" loading="lazy" decoding="async">{% endif %}{{ requirement.text }}</{{ tag }}>
+{%- endmacro %}
+{% macro render_form_card(form_entry, active=false, extra_class='') -%}
+  <a class="form-card{% if active %} is-active{% endif %}{% if extra_class %} {{ extra_class }}{% endif %}" href="{{ url_for('dex_entry', entry_slug=form_entry.species_slug, form=form_entry.form_slug) }}">
+    <h3>{{ form_entry.species_display_name }}{% if not form_entry.form_is_base %} <span class="muted">({{ form_entry.form_name }})</span>{% endif %}</h3>
+    <p>#{{ form_entry.dex_number }}</p>
+    <div class="type-list">
+      {% for type_meta in [form_entry.type_1_meta, form_entry.type_2_meta] %}
+        {% if type_meta.name %}
+          <span class="type-pill type-{{ type_meta.key }}">
+            <span class="type-icon">
+              <img src="{{ type_meta.icon_url }}" alt="{{ type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+            </span>
+            <span class="type-name">{{ type_meta.name }}</span>
+          </span>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </a>
+{%- endmacro %}
+<article class="entry">
+  <div class="entry-header">
+    <div class="entry-header-top">
+      <h1>{{ entry.species_display_name }}{% if not entry.form_is_base %} <span class="muted">({{ entry.form_name }})</span>{% endif %}</h1>
+      {% if entry.region %}
+        <a class="entry-header-region region-badge" href="{{ url_for('browse', q=entry.region, scope='region') }}">{{ entry.region }}</a>
+      {% endif %}
+    </div>
+    <p class="statline share-actions">
+      <button
+        type="button"
+        class="share-btn"
+        data-copy-link-btn
+        data-copy-url="{{ request.url }}"
+      >
+        Copy Link to Clipboard
+      </button>
+      <span class="share-feedback" data-copy-feedback aria-live="polite"></span>
+    </p>
+  </div>
+
+  <section class="entry-top-grid">
+    <section class="panel entry-visual-panel">
+      <div class="entry-top-meta">
+        <div class="entry-type-stack">
+          <div class="type-list">
+            {% if entry.type_1_meta.name %}
+              <span class="type-pill type-{{ entry.type_1_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_1_meta.icon_url }}" alt="{{ entry.type_1_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_1_meta.name }}</span>
+              </span>
+            {% endif %}
+            {% if entry.type_2_meta.name %}
+              <span class="type-pill type-{{ entry.type_2_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_2_meta.icon_url }}" alt="{{ entry.type_2_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_2_meta.name }}</span>
+              </span>
+            {% endif %}
+          </div>
+          {% if entry.ride_styles %}
+            <div class="ride-style-list">
+              {% for ride in entry.ride_styles %}
+                <a class="ride-style-icon" href="{{ url_for('browse', ride_style=ride.category ~ '/' ~ ride.style, include_forms=1) }}" aria-label="Filter by {{ ride.label }}" title="{{ ride.label }}">{{ ride.icon }}</a>
+              {% endfor %}
+              <span class="ride-seat-count">{% if entry.ride_seats is not none %}{{ entry.ride_seats }} seat{% if entry.ride_seats != 1 %}s{% endif %}{% else %}Seats unknown{% endif %}</span>
+            </div>
+          {% endif %}
+        </div>
+        <div class="entry-id-block">
+          <div class="entry-id-row">
+            {% if entry.model_url %}
+              <div id="entry-idle-controls" class="entry-model-anim-controls is-loading" aria-hidden="false">
+                <button type="button" class="entry-model-anim-btn" data-animation-prev aria-label="Previous idle animation" disabled>◀</button>
+                <span class="entry-model-anim-icon" aria-hidden="true">🎞️</span>
+                <button type="button" class="entry-model-anim-btn" data-animation-next aria-label="Next idle animation" disabled>▶</button>
+              </div>
+            {% endif %}
+            <p class="entry-dex">#{{ entry.dex_number }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="entry-art">
+        {% if entry.model_url %}
+          <model-viewer
+            class="pokemon-model-viewer is-entry"
+            src="{{ entry.model_url }}"
+            poster="{{ entry.image_url }}"
+            camera-controls
+            camera-orbit="200deg 85deg auto"
+            camera-target="auto auto auto"
+            loading="lazy"
+            reveal="auto"
+            data-model-play="play"
+            data-model-aim="idle"
+            data-model-controls="entry-idle-controls"
+            alt="{{ entry.species_display_name }} {{ entry.form_name }} model"
+          ></model-viewer>
+        {% elif entry.image_url %}
+          <img src="{{ entry.image_url }}" alt="{{ entry.species_display_name }} {{ entry.form_name }}" loading="lazy" decoding="async">
+        {% else %}
+          <div class="entry-art-fallback">No image</div>
+        {% endif %}
+      </div>
+
+      <dl class="entry-measurements" aria-label="Size and weight">
+        <div><dt>Height</dt><dd>{{ entry.height_display }}</dd></div>
+        <div><dt>Weight</dt><dd>{{ entry.weight_display }}</dd></div>
+      </dl>
+
+      <div class="entry-description-block">
+      <h2>Description</h2>
+      <p>{{ entry.description or "Description placeholder." }}</p>
+      {% if entry.description_key and (entry.description == entry.description_key) %}
+        <p class="statline"><strong>Key:</strong> <code>{{ entry.description_key }}</code></p>
+      {% endif %}
+      </div>
+    </section>
+
+    <div class="entry-side-stack">
+    <section class="panel entry-summary-panel">
+      <h2>Abilities</h2>
+      <table class="ability-table">
+        <tbody>
+          <tr>
+            <th>Ability 1</th>
+            <td>{{ battle_reference('abilities', entry.ability_1, entry.ability_1_display, entry.ability_1_desc) }}</td>
+          </tr>
+          <tr>
+            <th>Ability 2</th>
+            <td>{{ battle_reference('abilities', entry.ability_2, entry.ability_2_display, entry.ability_2_desc) }}</td>
+          </tr>
+          <tr>
+            <th>Hidden</th>
+            <td>{{ battle_reference('abilities', entry.hidden_ability, entry.hidden_ability_display, entry.hidden_ability_desc) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel entry-stats-panel">
+      <h2>Base Stats</h2>
+      <div class="stats-list">
+        {% for stat in entry.stat_rows %}
+          <div class="stat-row">
+            <span class="stat-name">{{ stat.name | replace('Special Attack', 'Sp. Atk') | replace('Special Defense', 'Sp. Def') | replace('Sp. Attack', 'Sp. Atk') | replace('Sp. Defense', 'Sp. Def') }}</span>
+            <span class="stat-value">{{ stat.value }}</span>
+            <div class="stat-bar"><span style="width: {{ stat.percent }}%"></span></div>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="stat-total"><strong>Total:</strong> {{ entry.stat_total }}</p>
+    </section>
+    </div>
+  </section>
+
+  <div class="entry-grid">
+    <section class="panel full">
+      <h2>Forms</h2>
+      <div class="forms-rail scroll-fade">
+        {% for form_entry in forms_list %}
+          {{ render_form_card(form_entry, active=form_entry.form_slug == selected_form_slug) }}
+        {% endfor %}
+      </div>
+      {% if entry.item_cosmetics %}
+      <div class="item-cosmetics-row">
+        <h2>Item Cosmetics</h2>
+        <div class="item-cosmetics-list">
+          {% for cosmetic in entry.item_cosmetics %}{{ interaction_item(cosmetic) }}{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="panel full">
+      <h2>Evolution Line</h2>
+      {% set has_pre_evolutions = entry.pre_evolutions|length > 0 %}
+      {% set has_next_evolutions = entry.evolutions|length > 0 %}
+      {% if has_pre_evolutions or has_next_evolutions %}
+      <div class="evo-cards{% if not has_pre_evolutions or not has_next_evolutions %} evo-cards--single{% endif %} scroll-fade">
+        {% if has_pre_evolutions %}
+        <article class="evo-card">
+          <h3>Evolves From</h3>
+          <div class="evo-list">
+            {% for pre in entry.pre_evolutions %}
+              <div class="evo-item">
+                <div class="evo-item-heading">
+                  <a class="evo-target" href="{{ url_for('dex_entry', entry_slug=pre.species_slug, form=pre.form_slug) }}">{{ pre.species_name }}{% if pre.form_name|lower != 'base' %} <span>({{ pre.form_name }})</span>{% endif %}</a>
+                  <span class="evo-method evo-method--{{ pre.method_kind or 'special' }}">{{ pre.method_display or pre.method or "Special" }}</span>
+                </div>
+                {% if pre.requirements_compact %}
+                  <div class="evo-requirement-chips" aria-label="Evolution requirements">
+                    {% for requirement in pre.requirements_compact %}
+                      {{ evolution_requirement(requirement) }}
+                    {% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        </article>
+        {% endif %}
+        {% if has_next_evolutions %}
+        <article class="evo-card">
+          <h3>Evolves Into</h3>
+          <div class="evo-list">
+            {% for evo in entry.evolutions %}
+              <div class="evo-item">
+                <div class="evo-item-heading">
+                  {% if evo.target_exists %}
+                    <a class="evo-target" href="{{ url_for('dex_entry', entry_slug=evo.target_species_slug, form=evo.target_form_slug) }}">{{ evo.target_species_name }}{% if evo.target_form_name|lower != 'base' %} <span>({{ evo.target_form_name }})</span>{% endif %}</a>
+                  {% else %}
+                    <span class="evo-target">{{ evo.target_species_name }}{% if evo.target_form_name|lower != 'base' %} <span>({{ evo.target_form_name }})</span>{% endif %}</span>
+                  {% endif %}
+                  <span class="evo-method evo-method--{{ evo.method_kind or 'special' }}">{{ evo.method_display or evo.method or "Special" }}</span>
+                </div>
+                {% if evo.requirements_compact %}
+                  <div class="evo-requirement-chips" aria-label="Evolution requirements">
+                    {% for requirement in evo.requirements_compact %}
+                      {{ evolution_requirement(requirement) }}
+                    {% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        </article>
+        {% endif %}
+      </div>
+      {% else %}
+        <p class="evo-empty">No known evolutions.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel full">
+      <h2>Moves</h2>
+      {% set has_level = entry.moves_level_items|length > 0 %}
+      {% set has_tm = entry.moves_tm_items|length > 0 %}
+      {% set has_egg = entry.moves_egg_items|length > 0 %}
+      {% set has_tutor = entry.moves_tutor_items|length > 0 %}
+      {% set has_other = entry.moves_other_items|length > 0 %}
+      {% if has_level or has_tm or has_egg or has_tutor or has_other %}
+      <div class="moves-tabs" data-moves-tabs>
+        {% if has_level %}<button class="moves-tab-btn" type="button" data-tab-target="tab-level">Level-Up</button>{% endif %}
+        {% if has_tm %}<button class="moves-tab-btn" type="button" data-tab-target="tab-tm">TM/TR</button>{% endif %}
+        {% if has_egg %}<button class="moves-tab-btn" type="button" data-tab-target="tab-egg">Egg</button>{% endif %}
+        {% if has_tutor %}<button class="moves-tab-btn" type="button" data-tab-target="tab-tutor">Tutor</button>{% endif %}
+        {% if has_other %}<button class="moves-tab-btn" type="button" data-tab-target="tab-other">Other</button>{% endif %}
+      </div>
+
+      <div class="moves-tab-panels">
+        {% if has_level %}<article id="tab-level" class="moves-card moves-tab-panel">
+          <h3>Moves learnt by level up</h3>
+          <div class="table-scroll scroll-fade">
+          <table class="moves-table detailed">
+            <thead>
+              <tr>
+                <th>Lv.</th>
+                <th>Move</th>
+                <th class="moves-col-center">Type</th>
+                <th class="moves-col-center">Category</th>
+                <th>Power</th>
+                <th>Acc.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if entry.moves_level_items %}
+                {% for move in entry.moves_level_items %}
+                  <tr>
+                    <td>{{ move.level or "-" }}</td>
+                    <td>{{ battle_reference('moves', move.move, move.display_name, move.description) }}</td>
+                    <td class="moves-cell-center">
+                      {% if move.type_meta and move.type_meta.name %}
+                        <span class="type-pill type-{{ move.type_meta.key }}">
+                          <span class="type-icon">
+                            <img src="{{ move.type_meta.icon_url }}" alt="{{ move.type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                          </span>
+                          <span class="type-name">{{ move.type_meta.name }}</span>
+                        </span>
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td class="moves-cell-center">
+                      {% if move.category_meta and move.category_meta.icon_url %}
+                        <img class="move-category-icon" src="{{ move.category_meta.icon_url }}" title="{{ move.category_meta.name }}" alt="{{ move.category_meta.name }}" loading="lazy" decoding="async" width="24" height="24">
+                      {% else %}
+                        {{ move.category }}
+                      {% endif %}
+                    </td>
+                    <td>{{ move.power_display }}</td>
+                    <td>{{ move.accuracy_display }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="6">None</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+        </article>{% endif %}
+
+        {% if has_tm %}<article id="tab-tm" class="moves-card moves-tab-panel">
+          <h3>Moves learnt by TM/TR</h3>
+          <div class="table-scroll scroll-fade">
+          <table class="moves-table detailed">
+            <thead>
+              <tr>
+                <th>Move</th>
+                <th class="moves-col-center">Type</th>
+                <th class="moves-col-center">Category</th>
+                <th>Power</th>
+                <th>Acc.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if entry.moves_tm_items %}
+                {% for move in entry.moves_tm_items %}
+                  <tr>
+                    <td>{{ battle_reference('moves', move.move, move.display_name, move.description) }}</td>
+                    <td class="moves-cell-center">
+                      {% if move.type_meta and move.type_meta.name %}
+                        <span class="type-pill type-{{ move.type_meta.key }}">
+                          <span class="type-icon">
+                            <img src="{{ move.type_meta.icon_url }}" alt="{{ move.type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                          </span>
+                          <span class="type-name">{{ move.type_meta.name }}</span>
+                        </span>
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td class="moves-cell-center">
+                      {% if move.category_meta and move.category_meta.icon_url %}
+                        <img class="move-category-icon" src="{{ move.category_meta.icon_url }}" title="{{ move.category_meta.name }}" alt="{{ move.category_meta.name }}" loading="lazy" decoding="async" width="24" height="24">
+                      {% else %}
+                        {{ move.category }}
+                      {% endif %}
+                    </td>
+                    <td>{{ move.power_display }}</td>
+                    <td>{{ move.accuracy_display }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="5">None</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+        </article>{% endif %}
+
+        {% if has_egg %}<article id="tab-egg" class="moves-card moves-tab-panel">
+          <h3>Egg moves</h3>
+          <div class="table-scroll scroll-fade">
+          <table class="moves-table detailed">
+            <thead>
+              <tr>
+                <th>Move</th>
+                <th class="moves-col-center">Type</th>
+                <th class="moves-col-center">Category</th>
+                <th>Power</th>
+                <th>Acc.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if entry.moves_egg_items %}
+                {% for move in entry.moves_egg_items %}
+                  <tr>
+                    <td>{{ battle_reference('moves', move.move, move.display_name, move.description) }}</td>
+                    <td class="moves-cell-center">
+                      {% if move.type_meta and move.type_meta.name %}
+                        <span class="type-pill type-{{ move.type_meta.key }}">
+                          <span class="type-icon">
+                            <img src="{{ move.type_meta.icon_url }}" alt="{{ move.type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                          </span>
+                          <span class="type-name">{{ move.type_meta.name }}</span>
+                        </span>
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td class="moves-cell-center">
+                      {% if move.category_meta and move.category_meta.icon_url %}
+                        <img class="move-category-icon" src="{{ move.category_meta.icon_url }}" title="{{ move.category_meta.name }}" alt="{{ move.category_meta.name }}" loading="lazy" decoding="async" width="24" height="24">
+                      {% else %}
+                        {{ move.category }}
+                      {% endif %}
+                    </td>
+                    <td>{{ move.power_display }}</td>
+                    <td>{{ move.accuracy_display }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="5">None</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+        </article>{% endif %}
+
+        {% if has_tutor %}<article id="tab-tutor" class="moves-card moves-tab-panel">
+          <h3>Tutor moves</h3>
+          <div class="table-scroll scroll-fade">
+          <table class="moves-table detailed">
+            <thead>
+              <tr>
+                <th>Move</th>
+                <th class="moves-col-center">Type</th>
+                <th class="moves-col-center">Category</th>
+                <th>Power</th>
+                <th>Acc.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if entry.moves_tutor_items %}
+                {% for move in entry.moves_tutor_items %}
+                  <tr>
+                    <td>{{ battle_reference('moves', move.move, move.display_name, move.description) }}</td>
+                    <td class="moves-cell-center">
+                      {% if move.type_meta and move.type_meta.name %}
+                        <span class="type-pill type-{{ move.type_meta.key }}">
+                          <span class="type-icon">
+                            <img src="{{ move.type_meta.icon_url }}" alt="{{ move.type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                          </span>
+                          <span class="type-name">{{ move.type_meta.name }}</span>
+                        </span>
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td class="moves-cell-center">
+                      {% if move.category_meta and move.category_meta.icon_url %}
+                        <img class="move-category-icon" src="{{ move.category_meta.icon_url }}" title="{{ move.category_meta.name }}" alt="{{ move.category_meta.name }}" loading="lazy" decoding="async" width="24" height="24">
+                      {% else %}
+                        {{ move.category }}
+                      {% endif %}
+                    </td>
+                    <td>{{ move.power_display }}</td>
+                    <td>{{ move.accuracy_display }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="5">None</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+        </article>{% endif %}
+
+        {% if has_other %}<article id="tab-other" class="moves-card moves-tab-panel">
+          <h3>Other moves</h3>
+          <div class="table-scroll scroll-fade">
+          <table class="moves-table detailed">
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th>Move</th>
+                <th class="moves-col-center">Type</th>
+                <th class="moves-col-center">Category</th>
+                <th>Power</th>
+                <th>Acc.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if entry.moves_other_items %}
+                {% for move in entry.moves_other_items %}
+                  <tr>
+                    <td>{{ move.learn_method or "-" }}</td>
+                    <td>{{ battle_reference('moves', move.move, move.display_name, move.description) }}</td>
+                    <td class="moves-cell-center">
+                      {% if move.type_meta and move.type_meta.name %}
+                        <span class="type-pill type-{{ move.type_meta.key }}">
+                          <span class="type-icon">
+                            <img src="{{ move.type_meta.icon_url }}" alt="{{ move.type_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                          </span>
+                          <span class="type-name">{{ move.type_meta.name }}</span>
+                        </span>
+                      {% else %}
+                        -
+                      {% endif %}
+                    </td>
+                    <td class="moves-cell-center">
+                      {% if move.category_meta and move.category_meta.icon_url %}
+                        <img class="move-category-icon" src="{{ move.category_meta.icon_url }}" title="{{ move.category_meta.name }}" alt="{{ move.category_meta.name }}" loading="lazy" decoding="async" width="24" height="24">
+                      {% else %}
+                        {{ move.category }}
+                      {% endif %}
+                    </td>
+                    <td>{{ move.power_display }}</td>
+                    <td>{{ move.accuracy_display }}</td>
+                  </tr>
+                {% endfor %}
+              {% else %}
+                <tr><td colspan="6">None</td></tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+        </article>{% endif %}
+      </div>
+      {% else %}
+      <p>No moves available for this entry.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel full">
+      <h2>Sightings</h2>
+      {% if entry.spawn_entries %}
+        {% set spawn_categories = [("standard", "Natural"), ("fishing", "Fishing"), ("surface", "Water Surface"), ("underwater", "Underwater"), ("herd", "Herd"), ("alpha", "Alpha"), ("habitat", "Habitat"), ("blood-moon", "Blood Moon")] %}
+        <div class="moves-tabs" data-tab-group>
+          {% for category_kind, category_label in spawn_categories %}
+            {% set category_spawns = entry.spawn_entries|selectattr("spawn_tab_kind", "equalto", category_kind)|list %}
+            {% if category_spawns %}
+              <button class="moves-tab-btn" type="button" data-tab-target="spawn-tab-{{ category_kind }}">{{ category_label }}</button>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+        <div class="spawn-tab-panels">
+          {% for category_kind, category_label in spawn_categories %}
+            {% set category_spawns = entry.spawn_entries|selectattr("spawn_tab_kind", "equalto", category_kind)|list %}
+            {% if category_spawns %}
+            <div id="spawn-tab-{{ category_kind }}" class="tab-panel spawn-tab-panel">
+              <div class="spawn-grid">
+          {% for spawn in category_spawns %}
+            <article class="spawn-card spawn-card--{{ spawn.spawn_kind }}">
+              <div class="spawn-card-heading">
+                <h3>{% if spawn.habitat_id %}<a href="{{ url_for('browse', include_forms=1, sightings=1, sighting_habitat=spawn.habitat_id, _anchor='sightings-filters') }}">{{ spawn.display_name }}</a>{% else %}{{ spawn.display_name }}{% endif %}</h3>
+                <div class="spawn-heading-badges">
+                  {% if spawn.spawn_kind == "blood-moon" %}
+                    <a class="spawn-kind spawn-kind--blood-moon" href="{{ url_for('browse', include_forms=1, sightings=1, sighting_context='blood-moon', _anchor='sightings-filters') }}">{{ spawn.spawn_kind_display }}</a>
+                  {% elif spawn.spawn_kind != "standard" %}
+                    <span class="spawn-kind spawn-kind--{{ spawn.spawn_kind }}">{{ spawn.spawn_kind_display }}</span>
+                  {% endif %}
+                  {% if spawn.is_miniboss %}<span class="spawn-kind spawn-kind--miniboss">Miniboss</span>{% endif %}
+                  {% if spawn.context %}<a class="spawn-context spawn-context--{{ spawn.context_kind }}" href="{{ url_for('browse', include_forms=1, sightings=1, sighting_context=spawn.context, _anchor='sightings-filters') }}">{{ spawn.context_display }}</a>{% else %}<span class="spawn-context">{{ spawn.context_display }}</span>{% endif %}
+                  {% if spawn.bucket %}<a class="spawn-rarity spawn-rarity--{{ spawn.bucket_kind }}" href="{{ url_for('browse', include_forms=1, sightings=1, sighting_bucket=spawn.bucket_kind, _anchor='sightings-filters') }}">{{ spawn.bucket_display }}</a>{% endif %}
+                </div>
+              </div>
+
+              <div class="spawn-facts">
+                {% if spawn.level_display %}
+                  <span class="spawn-fact spawn-fact--level"{% if spawn.is_habitat_spawn %} title="Pool level range; the habitat block's configured range may narrow it"{% endif %}>{% if spawn.is_group_spawn %}Group {% endif %}Lv. {{ spawn.level_display }}</span>
+                {% endif %}
+                {% if spawn.max_herd_size_display %}
+                  <span class="spawn-fact spawn-fact--herd-size">Up to {{ spawn.max_herd_size_display }} members</span>
+                {% endif %}
+                {% if spawn.weight_display %}
+                  <span class="spawn-fact" title="{% if spawn.is_blood_moon_spawn %}Relative selection weight within the blood moon event pool{% elif spawn.is_habitat_spawn %}Relative selection weight within this habitat{% else %}Relative {% if spawn.is_group_spawn %}group {% endif %}spawn weight{% endif %}">Spawn weight {{ spawn.weight_display }}</span>
+                {% endif %}
+                {% if spawn.habitat_modifiers_display %}
+                  <span class="spawn-fact spawn-fact--habitat-properties" title="Pokémon properties applied by this habitat entry">Properties: {{ spawn.habitat_modifiers_display }}</span>
+                {% endif %}
+                {% if spawn.blood_moon_properties_display %}
+                  <span class="spawn-fact" title="Pokémon properties applied by this blood moon entry">Properties: {{ spawn.blood_moon_properties_display }}</span>
+                {% endif %}
+                {% if spawn.habitat_id %}
+                  <a class="spawn-fact" href="{{ url_for('browse', include_forms=1, sightings=1, sighting_habitat=spawn.habitat_id, _anchor='sightings-filters') }}">{{ spawn.habitat_name or spawn.habitat_id }}</a>
+                {% endif %}
+                {% for preset in spawn.preset_filters %}
+                  <a class="spawn-fact spawn-fact--preset" href="{{ url_for('browse', include_forms=1, sightings=1, sighting_preset=preset.value, _anchor='sightings-filters') }}">{{ preset.text }}</a>
+                {% endfor %}
+                {% for modifier in spawn.weight_multiplier_chips %}
+                  <span class="spawn-fact spawn-fact--weight-modifier"{% if modifier.tooltip %} title="{{ modifier.tooltip }}"{% endif %}>{{ modifier.text }}</span>
+                {% endfor %}
+              </div>
+
+              {% if spawn.condition_chips %}
+                <div class="spawn-condition-chips" aria-label="Required spawn conditions">
+                  {% for condition in spawn.condition_chips %}
+                    {% if condition.filter_args %}
+                      <a class="spawn-condition-chip spawn-condition-chip--{{ condition.kind }}"{% if condition.tooltip %} title="{{ condition.tooltip }}"{% endif %} href="{{ url_for('browse', include_forms=1, sightings=1, _anchor='sightings-filters', **condition.filter_args) }}">{{ condition.text }}</a>
+                    {% else %}
+                      <span class="spawn-condition-chip spawn-condition-chip--{{ condition.kind }}"{% if condition.tooltip %} title="{{ condition.tooltip }}"{% endif %}>{{ condition.text }}</span>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+              {% endif %}
+
+              {% if spawn.anticondition_chips %}
+                <div class="spawn-condition-chips spawn-condition-chips--excluded" aria-label="Excluded spawn conditions">
+                  {% for condition in spawn.anticondition_chips %}
+                    {% if condition.filter_args %}
+                      <a class="spawn-condition-chip spawn-condition-chip--excluded spawn-condition-chip--{{ condition.kind }}"{% if condition.tooltip %} title="{{ condition.tooltip }}"{% endif %} href="{{ url_for('browse', include_forms=1, sightings=1, _anchor='sightings-filters', **condition.filter_args) }}">{{ condition.text }}</a>
+                    {% else %}
+                      <span class="spawn-condition-chip spawn-condition-chip--excluded spawn-condition-chip--{{ condition.kind }}"{% if condition.tooltip %} title="{{ condition.tooltip }}"{% endif %}>{{ condition.text }}</span>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+              {% endif %}
+
+              {% if spawn.herd_members %}
+                <section class="herd-pool" aria-label="Herd member pool">
+                  <div class="herd-pool-heading">
+                    <h4>Herd pool</h4>
+                    <span>{{ spawn.herd_members|length }} configured slot{% if spawn.herd_members|length != 1 %}s{% endif %}</span>
+                  </div>
+                  <div class="herd-member-list">
+                    {% for member in spawn.herd_members %}
+                      {% if member.target_exists and not member.is_focus %}
+                      <a class="herd-member herd-member--linked{% if member.is_alpha %} herd-member--alpha{% endif %}" href="{% if member.target_form_is_base %}{{ url_for('dex_entry', entry_slug=member.target_species_slug) }}{% else %}{{ url_for('dex_entry', entry_slug=member.target_species_slug, form=member.target_form_slug) }}{% endif %}" aria-label="View {{ member.display_name }}">
+                      {% else %}
+                      <div class="herd-member{% if member.is_focus %} herd-member--focus{% endif %}{% if member.is_alpha %} herd-member--alpha{% endif %}">
+                      {% endif %}
+                        <div class="herd-member-heading">
+                          <strong>{{ member.display_name }}{% if member.target_exists and not member.is_focus %}<span class="herd-member-link-mark" aria-hidden="true">↗</span>{% endif %}</strong>
+                          <div class="herd-member-roles">
+                            {% for role in member.role_chips %}
+                              <span class="herd-role herd-role--{{ role.kind }}">{{ role.text }}</span>
+                            {% endfor %}
+                          </div>
+                        </div>
+                        <div class="herd-member-facts">
+                          {% if member.level_display %}<span>Lv. {{ member.level_display }}</span>{% endif %}
+                          {% if member.weight_display %}<span title="Relative member-selection weight">Pool weight {{ member.weight_display }}</span>{% endif %}
+                          {% if member.max_times_display %}<span>Max {{ member.max_times_display }}</span>{% endif %}
+                          {% if member.level_offset_display %}<span title="Level offset from the herd's selected level">Offset {{ member.level_offset_display }}</span>{% endif %}
+                        </div>
+                      {% if member.target_exists and not member.is_focus %}</a>{% else %}</div>{% endif %}
+                    {% endfor %}
+                  </div>
+                </section>
+              {% endif %}
+
+              <details class="spawn-technical">
+                <summary>Technical details</summary>
+                <dl>
+                  {% if spawn.spawn_id %}<div><dt>ID</dt><dd><code>{{ spawn.spawn_id }}</code></dd></div>{% endif %}
+                  {% if spawn.type %}<div><dt>Type</dt><dd><code>{{ spawn.type }}</code></dd></div>{% endif %}
+                  {% if spawn.habitat_id_display %}<div><dt>Habitat</dt><dd><a href="{{ url_for('browse', include_forms=1, sightings=1, sighting_habitat=spawn.habitat_id, _anchor='sightings-filters') }}"><code>{{ spawn.habitat_id_display }}</code></a></dd></div>{% endif %}
+                  {% if spawn.habitat_type_display %}<div><dt>Pool</dt><dd>{{ spawn.habitat_type_display }}</dd></div>{% endif %}
+                  {% if spawn.max_herd_size_display %}<div><dt>Max herd</dt><dd>{{ spawn.max_herd_size_display }}</dd></div>{% endif %}
+                </dl>
+                {% if spawn.condition_pretty and spawn.condition_pretty != "(none)" %}
+                  <h4>Required conditions</h4>
+                  <pre><code>{{ spawn.condition_pretty }}</code></pre>
+                {% endif %}
+                {% if spawn.anticondition_pretty and spawn.anticondition_pretty != "(none)" %}
+                  <h4>Excluded conditions</h4>
+                  <pre><code>{{ spawn.anticondition_pretty }}</code></pre>
+                {% endif %}
+              </details>
+            </article>
+          {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <p>No sightings for this species/form.</p>
+      {% endif %}
+    </section>
+
+    {% if entry.interactions %}
+    <section class="panel full">
+      <h2>Interactions</h2>
+      <div class="interaction-list">
+        {% for interaction in entry.interactions %}
+        <article class="interaction-card">
+          <div class="interaction-flow">
+            <div class="interaction-step">
+              <span class="interaction-step-label">Use</span>
+              {% for item in interaction.inputs %}{{ interaction_item(item) }}{% endfor %}
+              {% if interaction.cosmetic %}
+              <span class="interaction-step-label">With cosmetic equipped</span>
+              {{ interaction_item(interaction.cosmetic) }}
+              {% endif %}
+            </div>
+            <span class="interaction-arrow" role="img" aria-label="Results in">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </span>
+            <div class="interaction-results">
+              {% for output in interaction.outputs %}
+              <div class="interaction-step">
+                <span class="interaction-step-label">{{ output.action }}</span>
+                {% if output.kind == 'pokemon' %}
+                  {{ render_form_card(output.form_entry, extra_class='interaction-pokemon') }}
+                {% else %}
+                  {{ interaction_item(output) }}
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% if interaction.conditions or interaction.cooldown_display %}
+          <div class="interaction-notes">
+            {% for condition in interaction.conditions %}<span>{{ condition }}</span>{% endfor %}
+            {% if interaction.cooldown_display %}<span>Cooldown: {{ interaction.cooldown_display }}</span>{% endif %}
+          </div>
+          {% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel full">
+      <h2>Dropped Items</h2>
+      {% if entry.drops %}
+        <div class="drop-grid">
+          {% for drop in entry.drops %}
+            {% set item_href = dictionary_entry_url('held_items', drop) %}
+            <a
+              class="drop-card"
+              href="{{ item_href }}"
+              title="{{ drop.display_name }} ({{ drop.item_id }})"
+            >
+              <div class="drop-icon-wrap">
+                {% if drop.icon_url %}
+                  <img
+                    class="drop-icon"
+                    src="{{ drop.icon_url }}"
+                    alt="{{ drop.display_name }}"
+                    loading="lazy"
+                    decoding="async"
+                    width="72"
+                    height="72"
+                  >
+                {% else %}
+                  <span class="drop-icon-fallback" aria-hidden="true">{{ drop.display_name[:1]|upper }}</span>
+                {% endif %}
+              </div>
+              <h3>{{ drop.display_name }}</h3>
+              <div class="drop-meta" aria-label="Drops {{ drop.quantity }}, chance {{ drop.percentage_display }}">
+                <span title="Amount">x{{ drop.quantity }}</span>
+                <span class="drop-meta-separator" aria-hidden="true">·</span>
+                <span title="Chance">{{ drop.percentage_display }}</span>
+              </div>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p>No dropped items for this species/form.</p>
+      {% endif %}
+    </section>
+  </div>
+</article>
+{% endblock %}

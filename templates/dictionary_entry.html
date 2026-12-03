@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ entry.name }} | Dictionary | {{ site_name }}{% endblock %}
+{% block content %}
+<section class="dictionary" aria-label="Dictionary entry">
+  <p class="dictionary-entry-back">
+    <a class="share-btn" href="{{ url_for('dictionary', tab=section, scope='all' if not entry.modified else 'addons') }}">Back to Dictionary</a>
+  </p>
+  {% set standalone = true %}
+  {% include '_dictionary_card.html' %}
+</section>
+{% endblock %}

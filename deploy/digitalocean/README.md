@@ -1,0 +1,82 @@
+# Run on DigitalOcean
+
+Use an **Ubuntu 24.04 LTS Droplet** with SSH access and sudo privileges.
+Point your domain at the Droplet and allow inbound TCP **80 and 443** in any
+cloud or Ubuntu firewall. Keep SSH access allowed too.
+
+## Install
+
+On the Droplet, clone your `CobblemonAddonDex` repo:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git
+git clone YOUR_REPOSITORY_URL CobblemonAddonDex
+cd CobblemonAddonDex
+```
+
+Place your addon folders, ZIPs or JARs in `addons/`, then run:
+
+```bash
+sudo bash deploy/digitalocean/setup.sh \
+  --domain dex.example.com --addons-from "$PWD/addons"
+```
+
+Replace `dex.example.com` with your domain. Setup installs dependencies, downloads
+assets and starts the site with automatic HTTPS. The first run takes several
+minutes. Open **https://dex.example.com** when it finishes.
+
+## Update
+
+From your cloned `CobblemonAddonDex` folder:
+
+```bash
+git pull --ff-only
+sudo bash deploy/digitalocean/update.sh --addons-from "$PWD/addons"
+```
+
+This deploys the latest code and copies new or replaced addons. Expect brief
+downtime. Installed addons and generated data are preserved. Add `--sync-source`
+to also update the base Cobblemon assets.
+
+## Automatic updates (optional)
+
+To update daily at **04:00 in the Droplet's timezone**, enable cron and edit
+root's schedule:
+
+```bash
+sudo apt-get install -y cron
+sudo systemctl enable --now cron
+sudo crontab -e
+```
+
+Add these two lines. Replace `deploy` with the user who owns the clone and adjust
+the repo path. Keep the scheduled command on one line:
+
+```cron
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 4 * * * (runuser -u deploy -- env GIT_TERMINAL_PROMPT=0 git -C /home/deploy/CobblemonAddonDex pull --ff-only && bash /home/deploy/CobblemonAddonDex/deploy/digitalocean/update.sh --addons-from /home/deploy/CobblemonAddonDex/addons) >> /var/log/cobblemon-addon-dex-update.log 2>&1
+```
+
+Git runs as the repo owner; deployment runs as root. Private repos need Git
+credentials that work without prompts. Each run briefly restarts the site,
+even if no code changed. A failed Git pull skips deployment.
+
+Read update logs with `sudo tail -n 50 /var/log/cobblemon-addon-dex-update.log`.
+To disable automatic updates, remove the scheduled command with `sudo crontab -e`.
+See [Ubuntu's cron guide](https://help.ubuntu.com/community/CronHowto) for other schedules.
+
+## Remove an addon
+
+Stop the site, remove the pack from `/var/lib/cobblemon-addon-dex/addons/` and
+from your repo's `addons/` folder, then run the update command above. Removing a
+pack only from the repo does not remove the installed copy.
+
+## Status and logs
+
+```bash
+sudo systemctl status cobblemon-addon-dex --no-pager
+sudo journalctl -u cobblemon-addon-dex -n 50 --no-pager
+```
+
+To restart: `sudo systemctl restart cobblemon-addon-dex`.

@@ -1,0 +1,24 @@
+[Unit]
+Description=Cobblemon Addon Dex
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=cobbledex
+Group=cobbledex
+WorkingDirectory=/opt/cobblemon-addon-dex/app
+EnvironmentFile=/etc/cobblemon-addon-dex.env
+ExecStart=/opt/cobblemon-addon-dex/venv/bin/gunicorn --config deploy/digitalocean/gunicorn.conf.py app:app
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=75
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cobblemon-addon-dex
+
+[Install]
+WantedBy=multi-user.target

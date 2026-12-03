@@ -1,0 +1,34 @@
+<article class="panel dictionary-entry" id="{{ section }}-{{ entry.id }}">
+  <div class="dictionary-entry-heading">
+    {% if entry.icon_url %}<img class="dictionary-item-icon" src="{{ entry.icon_url }}" alt="" width="48" height="48" loading="lazy" decoding="async">{% endif %}
+    {% set heading = 'h1' if standalone else 'h2' %}
+    <{{ heading }}>{% if standalone %}{{ entry.name }}{% else %}<a href="{{ entry.url }}">{{ entry.name }}</a>{% endif %}{% if entry.tm %} <span class="dictionary-tm" title="Configured Technical Machine" aria-label="Available as a TM">💿</span>{% endif %}</{{ heading }}>
+    {% if section == 'moves' %}
+    <div class="dictionary-move-badges">
+      <span class="type-pill type-{{ entry.type_meta.key }}"><span class="type-name">{{ entry.type_meta.name }}</span></span>
+      <span class="dictionary-category">{{ entry.category|default('Unknown') }}</span>
+    </div>
+    {% endif %}
+    <div class="dictionary-entry-actions">
+      {% if entry.modified is defined %}<span class="dictionary-origin" title="{% if entry.modified %}{{ entry.addons|join(', ') }}{% else %}Base Cobblemon{% endif %}">{% if entry.modified %}Addon{% else %}Base{% endif %}</span>{% endif %}
+      <a class="share-btn dictionary-usage" href="{{ entry.usage_url }}" aria-label="Find usage of {{ entry.name }}">Find usage</a>
+    </div>
+  </div>
+  {% if section == 'moves' %}
+  <dl class="dictionary-stats">
+    <div><dt>Power</dt><dd>{{ entry.power if entry.power else '-' }}</dd></div>
+    <div><dt>Accuracy</dt><dd>{{ entry.accuracy|default('-') }}{% if entry.accuracy is number %}%{% endif %}</dd></div>
+    <div><dt>PP</dt><dd>{{ entry.pp|default('-') }}</dd></div>
+    <div><dt>Priority</dt><dd>{{ '%+d'|format(entry.priority) if entry.priority is number else entry.priority|default('-') }}</dd></div>
+    <div><dt>Z-Move power</dt><dd>{{ entry.z_power|default('-') }}</dd></div>
+    <div><dt>Max Move power</dt><dd>{{ entry.max_power|default('-') }}</dd></div>
+  </dl>
+  {% endif %}
+  <p class="dictionary-description">{{ (entry.description or 'No description provided.')|replace('\u2014', '-') }}</p>
+  {% if entry.flags or entry.fields %}
+  <dl class="dictionary-details">
+    {% if entry.flags %}<div><dt>Flags</dt><dd class="dictionary-flags">{% for flag in entry.flags %}<span title="{{ flag.description|replace('\u2014', '-') }}">{{ flag.name|replace('\u2014', '-') }}</span>{% endfor %}</dd></div>{% endif %}
+    {% for field in entry.fields %}<div><dt>{{ field.label|replace('\u2014', '-') }}</dt><dd>{{ field.value|replace('\u2014', '-') }}</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+</article>

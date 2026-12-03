@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_pagination.html" import pagination %}
+{% block title %}Dictionary | {{ site_name }}{% endblock %}
+{% block content %}
+<section class="hero compact dictionary-hero">
+  <h1>Dictionary</h1>
+  <p>Held items, abilities and moves for your selected addons.</p>
+</section>
+
+<section class="dictionary" aria-label="Battle dictionary">
+  <form action="{{ url_for('dictionary') }}" method="get" class="dictionary-toolbar">
+    <input type="hidden" name="tab" value="{{ section }}">
+    <label class="dictionary-search">Search dictionary
+      <input type="search" name="q" value="{{ query }}" placeholder="Search names, descriptions or effects">
+    </label>
+    <label class="dictionary-switch">
+      <input type="checkbox" name="scope" value="all" {% if include_base %}checked{% endif %} data-dictionary-scope>
+      Include base Cobblemon
+    </label>
+    <button type="submit">Search</button>
+  </form>
+  <p class="dictionary-scope-note">{% if include_base %}Showing all entries, including base Cobblemon and enabled addons.{% else %}Showing only entries added or modified by enabled addons.{% endif %}</p>
+  <nav class="moves-tabs dictionary-tabs" aria-label="Dictionary sections">
+    {% for tab in tabs %}
+    <a class="moves-tab-btn{% if tab.id == section %} is-active{% endif %}" href="{{ tab.url }}" {% if tab.id == section %}aria-current="page"{% endif %}>{{ tab.name }} <span class="dictionary-count">{{ tab.count }}</span></a>
+    {% endfor %}
+  </nav>
+  {% for warning in dictionary_warnings %}<p class="addon-notice" role="status">{{ warning }}</p>{% endfor %}
+  <p class="dictionary-results" role="status">{{ total }} {% if section == 'held_items' %}held item{% elif section == 'abilities' %}abilit{% if total == 1 %}y{% else %}ies{% endif %}{% else %}move{% endif %}{% if section != 'abilities' and total != 1 %}s{% endif %}</p>
+  {{ pagination(page, pages, prev_page_url, next_page_url, 'Dictionary pages', top=true) }}
+  <div class="dictionary-list">
+    {% for entry in entries %}
+    {% include '_dictionary_card.html' %}
+    {% else %}
+    <div class="panel dictionary-empty"><h2>No matching entries</h2><p>{% if query %}Try another search.{% elif not include_base %}Enable an addon that changes this section, or turn on “Include base Cobblemon”.{% else %}No definitions are available for this section.{% endif %}</p></div>
+    {% endfor %}
+  </div>
+  {{ pagination(page, pages, prev_page_url, next_page_url, 'Dictionary pages') }}
+</section>
+{% endblock %}

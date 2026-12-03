@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+source/cobblemon/
+source/minecraft-assets/
+/data/
+logs/
+dist/
+addons/*
+!addons/.gitkeep
+!addons/zz-lasers-dictionary-definitions/

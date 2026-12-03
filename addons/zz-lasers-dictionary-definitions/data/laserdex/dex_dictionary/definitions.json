@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "patchExisting": true,
+  "terms": {
+    "flags": {
+      "beam": {
+        "name": "Beam move",
+        "description": "Mega Blaster boosts the power of these moves."
+      },
+      "canuseinvoid": {
+        "name": "Ignores Void Fog",
+        "description": "Void Fog does not block or weaken this move."
+      },
+      "failroleplay": {
+        "name": "Restricted ability copying",
+        "description": "Marks an ability that cannot be copied by Role Play. Laser's Additions also checks this flag for Doodle."
+      },
+      "hammer": {
+        "name": "Hammer move",
+        "description": "Hammer Time boosts the power of these moves."
+      },
+      "horn": {
+        "name": "Horn move",
+        "description": "Nature's Crown boosts the power of these moves."
+      },
+      "kick": {
+        "name": "Kicking move",
+        "description": "Striker boosts the power of these moves."
+      },
+      "kicking": {
+        "name": "Kicking move (alternate flag)",
+        "description": "Some moves use this alternate tag. The supplied Striker scripts check the kick flag."
+      },
+      "light": {
+        "name": "Light move",
+        "description": "Interacts with light-related abilities and items. Void Fog can block light status moves and halve the damage of light attacks."
+      },
+      "money": {
+        "name": "Money move",
+        "description": "Big Nugget boosts the power of these moves in Laser's Additions."
+      },
+      "sleep": {
+        "name": "Sleep move",
+        "description": "Dream Catcher can redirect these moves to the Pokémon with the ability."
+      },
+      "throwing": {
+        "name": "Throwing move",
+        "description": "Strong Arm boosts the power of these moves."
+      }
+    },
+    "volatiles": {
+      "alluringaroma": {
+        "name": "Alluring Aroma",
+        "description": "Draws eligible opposing moves to the user for this turn. Steel- and Poison-type attackers are exempt."
+      },
+      "butterflylanding": {
+        "name": "Butterfly Landing",
+        "description": "Raises Special Defense, can remove the user's Flying type, and doubles the chance of eligible secondary effects. Flying attacks keep their power bonus."
+      },
+      "centifuge": {
+        "name": "Centifuge",
+        "description": "Traps the target and lowers its Defense and Special Defense by one stage each turn while the user remains active."
+      },
+      "honeygather": {
+        "name": "Honey Gather",
+        "description": "Adds up to three layers. Each layer raises Special Defense by one stage, and the effect can prevent opponents from removing the held item."
+      },
+      "magictrick": {
+        "name": "Magic Trick",
+        "description": "Swaps the affected Pokémon's Attack and Special Attack. Applying it again reverses the swap."
+      },
+      "showdownmode": {
+        "name": "Showdown Mode",
+        "description": "Raises Attack, Special Attack and Speed by one stage. When it ends, those stats plus Defense and Special Defense fall by one stage."
+      },
+      "slickslime": {
+        "name": "Slick Slime",
+        "description": "Builds layers that raise Special Defense, clears paralysis and trapping, and prevents opposing Speed drops. Water attacks remove a layer."
+      },
+      "stickybubble": {
+        "name": "Sticky Bubble",
+        "description": "Traps the target and halves its Speed."
+      },
+      "takeoff": {
+        "name": "Take-Off",
+        "description": "Makes the user airborne through Magnet Rise and changes Ender Druddigon to its Take-Off form. Gravity and Smack Down end the effect."
+      },
+      "volatileextract": {
+        "name": "Volatile Extract",
+        "description": "Reverses the affected Pokémon's current stat stages and subsequent stat changes, with an exception for Z-Power. Its stat stages reverse again when the timer expires."
+      },
+      "zaptrap": {
+        "name": "Zap Trap",
+        "description": "Protects the user from eligible damaging moves for the turn and can paralyze attackers that make contact."
+      }
+    },
+    "weathers": {
+      "voidfog": {
+        "name": "Void Fog",
+        "description": "Blocks affected light status moves and halves affected light attack damage. It raises Psychic-type Defense by 50% and prevents stat drops for Dark types."
+      }
+    },
+    "pseudoWeathers": {
+      "distortionroom": {
+        "name": "Distortion Room",
+        "description": "Reverses most type matchups, including turning immunities into weaknesses. Ghost-type targets are exempt."
+      },
+      "magneticroom": {
+        "name": "Magnetic Room",
+        "description": "Applies Magnet Rise to active Pokémon unless grounded by Smack Down. Gravity ends the effect."
+      },
+      "stasisroom": {
+        "name": "Stasis Room",
+        "description": "Prevents indirect damage and most healing, and disables healing status moves."
+      }
+    },
+    "sideConditions": {
+      "bramblering": {
+        "name": "Bramble Ring",
+        "description": "Damages opponents that make contact with protected Pokémon for one eighth of the attacker's base maximum HP."
+      },
+      "echoshards": {
+        "name": "Echo Shards",
+        "description": "Damages Pokémon on switch-in based on their weakness or resistance to Dark. Heavy-Duty Boots prevent the damage."
+      },
+      "icespikes": {
+        "name": "Ice Spikes",
+        "description": "Damages Pokémon on switch-in based on their weakness or resistance to Ice. Heavy-Duty Boots prevent the damage."
+      },
+      "livewire": {
+        "name": "Live Wire",
+        "description": "Can paralyze grounded Pokémon on switch-in. Ground types and Heavy-Duty Boots avoid it. Grounded Electric types and Pokémon with Technician remove it."
+      },
+      "shockbomb": {
+        "name": "Shock Bomb",
+        "description": "A single-use Electric hazard that triggers on an eligible grounded switch-in. Ground types and certain abilities avoid damage."
+      }
+    },
+    "customFields": {
+      "effectDuration": { "name": "Effect duration" },
+      "maxLayers": { "name": "Maximum layers" }
+    }
+  },
+  "moves": {
+    "distortionroom": {
+      "customFields": {
+        "effectDuration": {
+          "value": "5 turns",
+          "description": "Lasts 7 turns if the user has Persistent."
+        }
+      }
+    },
+    "showdownmode": {
+      "customFields": {
+        "effectDuration": "4 turns"
+      }
+    },
+    "slickslime": {
+      "customFields": {
+        "maxLayers": {
+          "value": 6,
+          "description": "Each layer raises Special Defense by one stage."
+        }
+      }
+    },
+    "stasisroom": {
+      "customFields": {
+        "effectDuration": {
+          "value": "5 turns",
+          "description": "Lasts 7 turns if the user has Persistent."
+        }
+      }
+    },
+    "stickybubble": {
+      "customFields": {
+        "effectDuration": "5 turns"
+      }
+    },
+    "voidfog": {
+      "customFields": {
+        "effectDuration": {
+          "value": "5 turns",
+          "description": "Lasts 8 turns if the user holds a Void Rock."
+        }
+      }
+    }
+  }
+}

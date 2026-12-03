@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Home | {{ site_name }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Cobblemon Addon Dex</h1>
+  <p>Explore Pokémon added or changed by your enabled addons.</p>
+  <form action="{{ url_for('browse') }}" method="get" class="search-form" autocomplete="off">
+    <input name="q" type="search" placeholder="Search species or form (e.g. Vulpix Alolan)" data-live-search-target="home-search-suggestions">
+    <button type="submit">Search</button>
+  </form>
+  <div id="home-search-suggestions" class="suggestions"></div>
+  <p class="statline">Available entries: {{ total_entries }}</p>
+</section>
+
+<section>
+  <h2 class="featured-title">Featured Entries</h2>
+  <div class="grid featured-grid">
+    {% for entry in featured %}
+      <article class="card">
+        <a class="card-block-link dex-card" href="{{ url_for('dex_entry', entry_slug=entry.species_slug) }}">
+          <div class="dex-card-head">
+            <h3>{{ entry.species_display_name }}{% if not entry.form_is_base %} <span class="muted">({{ entry.form_name }})</span>{% endif %}</h3>
+            <p class="dex-card-number">#{{ entry.dex_number }}</p>
+          </div>
+          <div class="dex-card-image">
+            {% if entry.model_url %}
+              <model-viewer
+                class="pokemon-model-viewer is-card"
+                src="{{ entry.model_url }}"
+                poster="{{ entry.image_url }}"
+                camera-orbit="200deg 85deg 130%"
+                loading="lazy"
+                reveal="auto"
+                data-model-play="paused"
+                data-model-aim="idle"
+                alt="{{ entry.species_display_name }}{{ entry.form_display_suffix }} model"
+              ></model-viewer>
+            {% else %}
+              <img src="{{ entry.image_url }}" alt="{{ entry.species_display_name }}{{ entry.form_display_suffix }}" loading="lazy" decoding="async">
+            {% endif %}
+          </div>
+          <div class="type-list dex-card-types">
+            {% if entry.type_1_meta.name %}
+              <span class="type-pill type-{{ entry.type_1_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_1_meta.icon_url }}" alt="{{ entry.type_1_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_1_meta.name }}</span>
+              </span>
+            {% endif %}
+            {% if entry.type_2_meta.name %}
+              <span class="type-pill type-{{ entry.type_2_meta.key }}">
+                <span class="type-icon">
+                  <img src="{{ entry.type_2_meta.icon_url }}" alt="{{ entry.type_2_meta.name }}" loading="lazy" decoding="async" width="20" height="20" referrerpolicy="no-referrer">
+                </span>
+                <span class="type-name">{{ entry.type_2_meta.name }}</span>
+              </span>
+            {% endif %}
+          </div>
+        </a>
+      </article>
+    {% else %}
+      <p>No addon Pokémon to show. Use Addons to enable an installed addon.</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
