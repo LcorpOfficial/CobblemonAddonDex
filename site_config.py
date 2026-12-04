@@ -1,4 +1,4 @@
-"""Load administrator-owned branding without changing tracked application files."""
+"""Load administrator-owned site settings without changing tracked app files."""
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -11,6 +11,7 @@ class SiteConfig:
     short_name: str = "Addon Dex"
     description: str = "Explore Pokémon added or changed by your enabled addons."
     footer_text: str = ""
+    allow_addon_selection: bool = True
     logo_path: Path | None = None
     theme_color: str = "#152134"
     colors: dict[str, str] = field(default_factory=dict)
@@ -29,9 +30,13 @@ def load_site_config(directory: Path) -> SiteConfig:
         colors = document.get("colors", {})
         if not isinstance(site, dict) or not isinstance(colors, dict):
             raise ValueError("Use [site] and [colors] tables.")
-        if site.keys() - {"name", "short_name", "description", "footer_text", "logo"}:
+        if site.keys() - {"name", "short_name", "description", "footer_text", "logo", "allow_addon_selection"}:
             raise ValueError("Unknown [site] setting; see site.example.toml.")
         for key, value in site.items():
+            if key == "allow_addon_selection":
+                if not isinstance(value, bool):
+                    raise ValueError("site.allow_addon_selection must be true or false (without quotes).")
+                continue
             if not isinstance(value, str):
                 raise ValueError(f"site.{key} must be quoted text.")
             if key in {"name", "short_name"} and not value.strip():
@@ -59,7 +64,7 @@ def load_site_config(directory: Path) -> SiteConfig:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Validate site branding before deployment.")
+    parser = argparse.ArgumentParser(description="Validate site settings before deployment.")
     parser.add_argument("directory", type=Path)
     arguments = parser.parse_args()
     try:

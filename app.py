@@ -68,6 +68,8 @@ def addon_catalog():
 
 def selected_addons():
     catalog = addon_catalog()
+    if not SITE_CONFIG.allow_addon_selection:
+        return catalog.selection()
     try:
         saved = json.loads(request.cookies.get(ADDON_COOKIE, "null"))
         if isinstance(saved, list):
@@ -103,6 +105,10 @@ def reset_addon_dataset(_error):
 
 @app.route("/api/addons", methods=["GET", "PUT"])
 def configure_addons():
+    if request.method == "PUT" and not SITE_CONFIG.allow_addon_selection:
+        response = jsonify(error="Addon selection is disabled by the site administrator.")
+        response.headers["Cache-Control"] = "private, no-store"
+        return response, 403
     catalog = addon_catalog()
     selected = selected_addons()
     if request.method == "PUT":
@@ -118,7 +124,8 @@ def configure_addons():
         {"id": addon.id, "name": addon.name, "enabled": addon.id in selected,
          "icon_url": url_for("addon_icon", addon_id=addon.id), "warnings": addon.warnings}
         for addon in catalog.addons
-    ], warnings=catalog.warnings, revision=catalog.revision)
+    ], warnings=catalog.warnings, revision=catalog.revision,
+       allow_addon_selection=SITE_CONFIG.allow_addon_selection)
     if request.method == "PUT":
         response.set_cookie(ADDON_COOKIE, json.dumps(list(selected)), max_age=31536000,
                             httponly=True, secure=request.is_secure, samesite="Lax", path="/")
@@ -644,6 +651,7 @@ def inject_site_constants() -> Dict[str, str]:
         "site_colors": SITE_CONFIG.colors,
         "site_logo_url": url_for("site_logo", v=SITE_ASSET_VERSION),
         "site_asset_version": SITE_ASSET_VERSION,
+        "allow_addon_selection": SITE_CONFIG.allow_addon_selection,
         "configured_addons": catalog.addons,
         "enabled_addons": selected,
         "addon_warnings": catalog.warnings,

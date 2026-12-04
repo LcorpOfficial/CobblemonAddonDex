@@ -66,6 +66,7 @@ downtime. With up to four addons, deployment prepares every combination on disk,
 including page data, models, dictionary data and item icons. Only two selections
 stay in RAM. The first build can take several minutes; later builds reuse caches.
 With more addons, deployment prepares the default selection to limit build time.
+With `allow_addon_selection = false` in `site.toml`, it only prepares all addons enabled.
 Installed addons, branding and generated data are preserved. Add `--sync-source`
 to also update the base Cobblemon assets.
 

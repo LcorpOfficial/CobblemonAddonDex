@@ -39,11 +39,15 @@ def _prepare_selection(catalog, selected, *, media, report):
 
 
 def prebuild_selections(catalog, *, limit=16, media=True, report=print):
-    choices, count = selections(catalog, limit)
-    if count > limit:
-        report(f'{count} combinations exceed the limit of {limit}; preparing the default selection only.')
+    if not dex.SITE_CONFIG.allow_addon_selection:
+        choices = [catalog.selection()]
+        report('Addon selection is disabled; preparing all installed addons only.')
     else:
-        report(f'Preparing all {count} addon combinations on disk.')
+        choices, count = selections(catalog, limit)
+        if count > limit:
+            report(f'{count} combinations exceed the limit of {limit}; preparing the default selection only.')
+        else:
+            report(f'Preparing all {count} addon combinations on disk.')
     previous = dex._CATALOG
     dex._CATALOG = catalog
     try:

@@ -68,6 +68,7 @@ short_name = "My Dex"
 description = "Explore the Pokémon on our server."
 logo = "logo.png"
 footer_text = "Welcome to our community!"
+allow_addon_selection = true
 
 [colors]
 accent = "#4ca37a"
@@ -78,6 +79,10 @@ Put your square **512 × 512 PNG** beside `site.toml` and set `logo` to its
 filename. Leave `logo = ""` to keep the bundled icon. The name and logo apply to
 the header, browser tabs, homepage and mobile app. The example file lists the
 available colors; footer text is plain text.
+
+Set `allow_addon_selection = false` under `[site]` to hide the Addons menu and
+keep all installed addons enabled for everyone. Saved browser selections are ignored,
+and the API blocks selection changes. The default is `true`.
 
 Restart the site after editing. On a Droplet, run
 `sudo systemctl restart cobblemon-addon-dex`. Git ignores `custom/`, and deployment

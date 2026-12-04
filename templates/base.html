@@ -45,6 +45,7 @@
       <a href="{{ url_for('home') }}">Home</a>
       <a href="{{ url_for('browse') }}">Browse</a>
       <a href="{{ url_for('dictionary') }}" {% if request.endpoint in ('dictionary', 'dictionary_entry') %}aria-current="page"{% endif %}>Dictionary</a>
+      {% if allow_addon_selection %}
       <details class="addon-config" id="addon-config">
         <summary>Addons {{ enabled_addons|length }}/{{ configured_addons|length }}</summary>
         <div class="addon-panel">
@@ -71,9 +72,12 @@
           <p id="addon-status" role="status" aria-live="polite"></p>
         </div>
       </details>
+      {% endif %}
     </nav>
   </header>
+  {% if allow_addon_selection %}
   <script src="{{ url_for('static', filename='js/addons.js', v=site_asset_version) }}"></script>
+  {% endif %}
 
   <main class="content">
     {% for warning in addon_warnings %}<p class="addon-notice" role="status">{{ warning }}</p>{% endfor %}

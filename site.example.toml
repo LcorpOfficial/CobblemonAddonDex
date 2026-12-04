@@ -10,6 +10,8 @@ description = "Explore Pokémon added or changed by your enabled addons."
 # Leave empty to use the bundled logo.
 logo = ""
 footer_text = ""
+# Set false to hide the Addons menu and always use all installed addons.
+allow_addon_selection = true
 
 [colors]
 # Uncomment any colors you want to change. Use quoted six-digit hex colors.
