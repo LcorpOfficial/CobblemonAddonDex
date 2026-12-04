@@ -123,11 +123,11 @@ def _expression(text):
     return compile(_expression_tree(text), '<Molang preview>', 'eval')
 
 
-def scalar(value, time, *, battle=False, air=False):
+def scalar(value, time, *, battle=False, air=False, default=0):
     if isinstance(value, (int, float)):
         return float(value)
     if not isinstance(value, str):
-        return 0.0
+        return float(default)
     try:
         return float(value)
     except ValueError:
@@ -135,15 +135,17 @@ def scalar(value, time, *, battle=False, air=False):
     try:
         result = float(eval(_expression(value), _EVAL_GLOBALS,
                             {'t': time, 'battle': battle, 'air': air, 'speed':1}))
-        return result if math.isfinite(result) else 0.0
+        return result if math.isfinite(result) else float(default)
     except (SyntaxError, ValueError, TypeError, ArithmeticError, RecursionError):
-        return 0.0
+        return float(default)
 
 
 def vector(value, time, default=0, **context):
     if not isinstance(value, (list, tuple)):
         value = [value] * 3 if value is not None else [default] * 3
-    return [scalar(value[i] if i < len(value) else default, time, **context) for i in range(3)]
+    # Unsupported expressions must preserve the channel's neutral value. In
+    # particular, a failed scale expression must not hide an entire bone tree.
+    return [scalar(value[i] if i < len(value) else default, time, default=default, **context) for i in range(3)]
 
 
 def sample_track(track, time, default=0, **context):
@@ -216,8 +218,19 @@ def _length(animation):
 def animation_clips(animations, poser):
     """Return composed poser idles, plus unreferenced source idle clips."""
     clips = []
+    referenced = set()
+    for pose in (poser or {}).get('poses', {}).values():
+        if not isinstance(pose, dict):
+            continue
+        for expression in pose.get('animations', []):
+            expression = expression.get('animation', '') if isinstance(expression, dict) else expression
+            referenced.update(f'animation.{group.split(":")[-1]}.{name}'
+                              for group, name in bedrock_references(expression))
     for pose_name, pose in (poser or {}).get('poses', {}).items():
         if not isinstance(pose, dict):
+            continue
+        if not scalar(pose.get('condition', 'true'), 0, battle=bool(pose.get('isBattle')),
+                      air='HOVER' in pose.get('poseTypes', [])):
             continue
         components = []
         for expression in pose.get('animations', []):
@@ -246,12 +259,15 @@ def animation_clips(animations, poser):
                 except (SyntaxError,ValueError,TypeError):
                     pass
         idles = [key for key, _ in components if 'idle' in key.lower() and not any(b in key.lower() for b in ('blink', 'quirk'))]
-        if not idles and not any(key.startswith('procedural.') for key,_ in components):
+        stationary = not pose.get('poseTypes') or bool(set(pose['poseTypes']) & {
+            'STAND', 'HOVER', 'FLOAT', 'NONE', 'PORTRAIT', 'PROFILE'})
+        transformations = pose.get('transformedParts', [])
+        if not (idles or any(key.startswith('procedural.') for key,_ in components)
+                or (stationary and (components or transformations))):
             continue
         name = idles[0] if idles else f'pose.{pose_name}_idle'
         if pose.get('isBattle') and 'battle' not in name:
             name = f'pose.{pose_name}.battle_idle'
-        transformations = pose.get('transformedParts', [])
         signature = (tuple(key for key, _ in components), repr(transformations), bool(pose.get('isBattle')))
         if any(clip['signature'] == signature for clip in clips):
             continue
@@ -260,7 +276,7 @@ def animation_clips(animations, poser):
                       'signature': signature})
     named = {clip['name'] for clip in clips}
     for key, animation in animations.items():
-        if key not in named and 'idle' in key.lower() and not any(word in key.lower() for word in ('blink', 'quirk', 'overlay')):
+        if key not in named and key not in referenced and 'idle' in key.lower() and not any(word in key.lower() for word in ('blink', 'quirk', 'overlay')):
             clips.append({'name': key, 'components': [(key, animation)], 'transforms': [],
                           'battle': 'battle' in key, 'air': any(word in key for word in ('air', 'fly')), 'signature': (key,)})
     clips.sort(key=lambda clip: (idle_priority(clip['name']), clip['name']))

@@ -171,6 +171,34 @@ class AddonTests(unittest.TestCase):
         for payload in ({}, {'enabled': 'all'}, {'enabled': ['missing']}, {'enabled': [None]}):
             self.assertEqual(self.client.put('/api/addons', json=payload).status_code, 400)
 
+    def test_simultaneous_visitors_with_the_same_selection_share_normalized_data(self):
+        with patch.object(dex, 'normalize_row', wraps=dex.normalize_row) as normalize:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                statuses = list(pool.map(lambda _: dex.app.test_client().get('/browse').status_code,
+                                         range(2)))
+        self.assertEqual(statuses, [200, 200])
+        self.assertEqual(len(self.catalog.combinations), 1)
+        self.assertEqual(len(dex._DATASET_ENTRIES), 1)
+        self.assertEqual(normalize.call_count, len(self.catalog.dataset().rows))
+
+    def test_selection_caches_are_bounded_and_evicted_data_reloads_from_disk(self):
+        import addon_data
+        with patch.object(addon_data, 'SELECTION_CACHE_LIMIT', 2), patch.object(dex, 'SELECTION_CACHE_LIMIT', 2):
+            first = self.catalog.dataset([self.ids[0]])
+            self.catalog.dataset([self.ids[1]])
+            self.catalog.dataset([])
+            self.assertEqual(len(self.catalog.combinations), 2)
+            self.assertNotIn(first.key, self.catalog.combinations)
+            with patch('addon_data.generator.build_rows', side_effect=AssertionError('must reuse disk cache')):
+                self.assertEqual(self.catalog.dataset([self.ids[0]]).rows, first.rows)
+            for selected in ([self.ids[0]], [self.ids[1]], []):
+                self.catalog.dictionary(selected)
+                with dex.app.test_request_context('/browse'):
+                    with patch.object(dex, 'selected_addons', return_value=tuple(selected)):
+                        dex.load_entries(include_base=True)
+            self.assertEqual(len(self.catalog.dictionaries), 2)
+            self.assertEqual(len(dex._DATASET_ENTRIES), 2)
+
     def test_combo_folder_can_contain_resourcepack_and_datapack_archives(self):
         folder = self.project / 'addons/30-combo'
         folder.mkdir()

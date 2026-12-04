@@ -46,6 +46,10 @@ Put your custom logo in the same folder, then run
 See the [branding example](../../README.md#customize-the-site). Manual and automatic
 updates preserve this folder; back it up separately.
 
+The app keeps two addon selections in memory by default; others reload from disk.
+Larger servers can set `DEX_CACHE_SELECTIONS=4` (up to 8) in
+`/etc/cobblemon-addon-dex.env`, then restart the service.
+
 ## Update
 
 From your cloned `CobblemonAddonDex` folder:

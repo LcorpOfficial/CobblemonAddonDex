@@ -87,8 +87,10 @@ class ShinyPreviewTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Cache-Control'], 'private, max-age=86400, immutable')
         etag = response.headers['ETag']
-        with patch.object(dex, '_PACK_MEDIA_LOCK') as lock, patch.object(
+        dataset = self.fixture.catalog.dataset()
+        with patch.object(dataset, 'rows') as rows, patch.object(dex, '_PACK_MEDIA_LOCK') as lock, patch.object(
                 dex, 'render_model', side_effect=AssertionError('cached model must not regenerate')):
+            rows.__iter__.side_effect = AssertionError('cached model must not scan species rows')
             lock.__enter__.side_effect = AssertionError('cached file must not wait for model generation')
             cached = self.fixture.client.get(url, headers={'If-None-Match': etag})
         self.addCleanup(cached.close)

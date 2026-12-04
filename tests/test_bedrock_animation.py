@@ -30,6 +30,45 @@ class AnimationTests(unittest.TestCase):
         self.assertAlmostEqual(sample_track(frames,1.5)[0],5.625)
         self.assertEqual(sample_track({'0':[0,0,0],'1':{'pre':[2,0,0],'post':[9,0,0]}},1),[9,0,0])
 
+    def test_unsupported_scale_preserves_bone_but_explicit_zero_hides_it(self):
+        # Frillish's head uses bare sf/sf2 variables unavailable in the preview.
+        expression = '1 - 0.0125*math.sin(q.anim_time*90*sf-130)'
+        self.assertEqual(sample_track([expression, expression, expression], .5, 1), [1,1,1])
+        self.assertEqual(sample_track({'0': [expression, 0, '0']}, .5, 1), [1,0,0])
+        self.assertEqual(sample_track(expression, .5), [0,0,0])
+
+    def test_stationary_render_animation_hides_harness_without_riding_pose(self):
+        geometry={'bones':[{'name':'head'}, {'name':'harness','parent':'head'},
+                           {'name':'goggles','parent':'harness'}]}
+        animations={
+            'animation.test.render':{'loop':True,'bones':{'harness':{'scale':0}}},
+            'animation.test.ride_idle':{'loop':True,'bones':{'head':{'scale':0}}},
+            'animation.test.walk':{'loop':True,'bones':{'head':{'position':[0,4,0]}}}}
+        poser={'poses':{
+            'standing':{'poseTypes':['STAND','HOVER'],'condition':'!q.is_ridden',
+                        'animations':["q.bedrock('test','render')"]},
+            'mounted':{'poseTypes':['STAND'],'condition':'q.is_ridden',
+                       'animations':["q.bedrock('test','ride_idle')"]},
+            'walking':{'poseTypes':['WALK'],'animations':["q.bedrock('test','walk')"]}}}
+        document=json.loads(convert_geometry(geometry,b'png',animations=animations,poser=poser))
+        self.assertEqual([clip['name'] for clip in document['animations']], ['pose.standing_idle'])
+        clip=document['animations'][0]
+        scales=[channel for channel in clip['channels'] if channel['target']['path']=='scale']
+        self.assertEqual(len(scales),1)
+        self.assertEqual(scales[0]['target']['node'],1)
+        self.assertEqual(accessor_values(document,clip['samplers'][scales[0]['sampler']]['output']),
+                         [[0,0,0],[0,0,0]])
+        self.assertIn(2,document['nodes'][1]['children'])
+
+    def test_stationary_pose_transforms_work_without_named_idle(self):
+        poser={'poses':{'standing':{'poseTypes':['STAND'],
+                'transformedParts':[{'part':'equipment','isVisible':False}]}}}
+        geometry={'bones':[{'name':'equipment'}]}
+        document=json.loads(convert_geometry(geometry,b'png',poser=poser))
+        clip=document['animations'][0]
+        self.assertEqual(clip['name'],'pose.standing_idle')
+        self.assertEqual(accessor_values(document,clip['samplers'][0]['output']),[[0,0,0],[0,0,0]])
+
     def test_expression_only_loops_use_motion_period(self):
         animation={'bones':{'body':{'rotation':['math.sin(q.anim_time*90)*3',0,0]}}}
         self.assertEqual(_length(animation),4)

@@ -21,6 +21,7 @@ from pathlib import Path, PurePosixPath
 import generate_website_dex_csv as generator
 from pack_media import PackMedia
 from item_assets import VanillaAssets, enrich_item_icons, sync_vanilla_assets
+from runtime_config import SELECTION_CACHE_LIMIT
 
 BASE_DIR = Path(__file__).resolve().parent
 OFFICIAL_REPOSITORY = "https://gitlab.com/cable-mc/cobblemon.git"
@@ -333,6 +334,8 @@ class AddonCatalog:
             if key in self.dictionaries:
                 self.dictionaries.move_to_end(key)
                 return self.dictionaries[key]
+            while len(self.dictionaries) >= SELECTION_CACHE_LIMIT:
+                self.dictionaries.popitem(last=False)
             layers = [self.base] + [a for a in self.addons if a.id in selected]
             cached = self.project / 'data/dictionary' / f'{key}.json'
             payload = None
@@ -349,8 +352,6 @@ class AddonCatalog:
                 temporary.replace(cached)
             payload['resources'] = {path: content for layer in layers for path, content in layer.resources.items()}
             self.dictionaries[key] = payload
-            while len(self.dictionaries) > 8:
-                self.dictionaries.popitem(last=False)
             return payload
 
     def dataset(self, requested=None) -> Dataset:
@@ -360,6 +361,9 @@ class AddonCatalog:
             if key in self.combinations:
                 self.combinations.move_to_end(key)
                 return self.combinations[key]
+            # Release the oldest retained selection before allocating another.
+            while len(self.combinations) >= SELECTION_CACHE_LIMIT:
+                self.combinations.popitem(last=False)
             layers = [self.base] + [a for a in self.addons if a.id in selected]
             resources = {}
             species = {}
@@ -470,8 +474,6 @@ class AddonCatalog:
                 temporary.replace(cache_file)
             dataset = Dataset(key, cached["rows"], frozenset(cached["visible_species"]), cached["index"], cached["sightings"], resources, cached["item_icons"])
             self.combinations[key] = dataset
-            while len(self.combinations) > 8:
-                self.combinations.popitem(last=False)
             return dataset
 
 

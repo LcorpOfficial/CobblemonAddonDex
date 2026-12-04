@@ -93,6 +93,37 @@ class SearchPreparationTests(unittest.TestCase):
         dex._parse_moves_list(raw, {'tackle': {'name': 'Tackle'}, 'custom': {'name': 'Second'}})
         self.assertEqual(dex._cached_moves_list.cache_info().misses, before.misses)
 
+    def test_search_parts_are_shared_between_different_read_only_scopes(self):
+        first = dex._build_search_scope(['Tackle', 'level'])
+        second = dex._build_search_scope(['Tackle', 'tm'])
+        self.assertIs(first['parts'][0], second['parts'][0])
+        self.assertIn('level', first['tokens'])
+        self.assertNotIn('level', second['tokens'])
+        self.assertEqual(dex._search_score('tackle', first), dex._search_score('tackle', second))
+
+    def test_different_learnsets_share_move_details_but_return_independent_records(self):
+        dex._cached_moves_list.cache_clear()
+        dex._cached_move_details.cache_clear()
+        index = {'tackle': {'name': 'Tackle', 'power': '40'}, 'growl': {'name': 'Growl'}}
+        first = dex._parse_moves_list('[{"move":"tackle","level":"1"}]', index)
+        before = dex._cached_move_details.cache_info()
+        second = dex._parse_moves_list('[{"move":"tackle","level":"1"},{"move":"growl","level":"2"}]', index)
+        self.assertEqual(dex._cached_move_details.cache_info().misses, before.misses + 1)
+        first[0]['power'] = '999'
+        self.assertEqual(second[0]['power'], '40')
+        changed = dex._parse_moves_list('[{"move":"tackle","level":"1"}]',
+                                        {'tackle': {'name': 'Custom Tackle', 'power': '80'}})
+        self.assertEqual(changed[0]['display_name'], 'Custom Tackle')
+        self.assertEqual(changed[0]['power'], '80')
+        self.assertEqual(second[0]['display_name'], 'Tackle')
+
+    def test_interned_move_details_preserve_prefixed_move_whitespace_handling(self):
+        moves = dex._parse_moves_list('[{"move":"tm: tackle","level":" 1 "}]',
+                                      {'tackle': {'name': ' '}})
+        self.assertEqual(moves[0]['display_name'], 'tackle')
+        self.assertEqual(moves[0]['learn_method'], 'tm')
+        self.assertEqual(moves[0]['level'], '1')
+
 
 if __name__ == '__main__':
     unittest.main()

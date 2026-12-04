@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from flask import Flask, jsonify, request
 
 import app as dex
-from runtime_config import configure_proxy
+from runtime_config import configure_proxy, selection_cache_limit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,6 +23,14 @@ def load_module(name, path):
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_selection_cache_budget_is_configurable_and_validated(self):
+        with patch.dict(os.environ, {'DEX_CACHE_SELECTIONS': '4'}):
+            self.assertEqual(selection_cache_limit(), 4)
+        for value in ('0', '-1', '9', 'many', '2.5'):
+            with self.subTest(value=value), patch.dict(os.environ, {'DEX_CACHE_SELECTIONS': value}):
+                with self.assertRaisesRegex(ValueError, 'DEX_CACHE_SELECTIONS'):
+                    selection_cache_limit()
+
     def test_health_does_not_load_catalog_or_dataset(self):
         with patch.object(dex, 'addon_catalog', side_effect=AssertionError('catalog loaded')):
             response = dex.app.test_client().get('/healthz')

@@ -28,7 +28,7 @@ from resource_names import strip_resource_namespace
 from addon_data import AddonCatalog, sync_source
 from pack_media import ModelReference, render_model
 from item_assets import render_item
-from runtime_config import configure_proxy
+from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
 from site_config import load_site_config
 
 app = Flask(__name__)
@@ -252,12 +252,18 @@ def pack_model(dataset_key, model_id):
     dataset = current_dataset()
     if dataset_key != dataset.key:
         abort(404)
+    if not re.fullmatch(r"[0-9a-f]{24}", model_id):
+        abort(404)
+    output = BASE_DIR / "data/models" / f"{dataset.key}-{model_id}.gltf"
+    if output.exists():
+        # The file is already tied to this selected dataset and content hash.
+        # Avoid paging through every species row for each new browser's models.
+        return send_file(output, mimetype="model/gltf+json", max_age=0)
     match = next(((row, prefix) for row in dataset.rows for prefix in ("pack", "pack_shiny")
                   if row.get(f"{prefix}_model_id") == model_id), None)
     if match is None:
         abort(404)
     row, prefix = match
-    output = BASE_DIR / "data/models" / f"{dataset.key}-{model_id}.gltf"
     if not output.exists():
         with _PACK_MEDIA_LOCK:
             if not output.exists():
@@ -1107,6 +1113,14 @@ def _build_search_scope(parts: List[str]) -> Dict[str, Any]:
     return _cached_search_scope(cleaned_parts)
 
 
+@functools.lru_cache(maxsize=16384)
+def _cached_search_part(value: str) -> tuple[Dict[str, str], frozenset[str]]:
+    # Repeated move names, methods and species tokens share read-only parts.
+    text = _normalize_search_text(value)
+    compact = _compact_search_text(value)
+    return {"text": text, "compact": compact}, frozenset(text.split())
+
+
 @functools.lru_cache(maxsize=8192)
 def _cached_search_scope(cleaned_parts: tuple[str, ...]) -> Dict[str, Any]:
     # These scopes are read-only. Forms and addon combinations can share the
@@ -1117,13 +1131,13 @@ def _cached_search_scope(cleaned_parts: tuple[str, ...]) -> Dict[str, Any]:
     normalized_parts: List[Dict[str, str]] = []
 
     for part in cleaned_parts:
-        part_text = _normalize_search_text(part)
-        part_compact = _compact_search_text(part)
+        normalized, part_tokens = _cached_search_part(part)
+        part_text, part_compact = normalized["text"], normalized["compact"]
         if part_compact:
             compact_parts.append(part_compact)
         if part_text or part_compact:
-            normalized_parts.append({"text": part_text, "compact": part_compact})
-        tokens.update(part_text.split())
+            normalized_parts.append(normalized)
+        tokens.update(part_tokens)
 
     return {
         "text": text,
@@ -1268,10 +1282,46 @@ def _move_list_ids(raw: str) -> tuple[str, ...]:
 
 
 def _parse_moves_list(raw: str, move_index: Dict[str, Dict[str, str]]) -> List[Dict[str, str]]:
-    metadata = tuple((move, tuple(sorted(move_index.get(move, {}).items()))) for move in _move_list_ids(raw))
+    metadata = tuple(_cached_move_metadata(move, tuple(sorted(move_index.get(move, {}).items())))
+                     for move in _move_list_ids(raw))
     # Cache by the metadata actually used by this learnset. Unrelated custom
     # moves must not invalidate every species when an addon is toggled.
     return [dict(item) for item in _cached_moves_list(raw, metadata)]
+
+
+@functools.lru_cache(maxsize=4096)
+def _cached_move_metadata(move: str, values: tuple) -> tuple:
+    # Share metadata across learnsets; keying by its values keeps addon selections
+    # independent even when they give the same move different stats or names.
+    return move, values
+
+
+@functools.lru_cache(maxsize=16384)
+def _cached_move_details(move: str, level: str, learn_method: str, metadata: tuple) -> Dict[str, Any]:
+    meta = dict(metadata)
+    lookup_move = move.split(":", 1)[-1].strip() or move
+    display_name = (meta.get("name") or lookup_move).strip() or lookup_move
+    type_name = (meta.get("type") or "-").strip() or "-"
+    type_meta = _build_type_meta(type_name)
+    category_meta = _build_move_category_meta((meta.get("category") or "-").strip() or "-")
+    power_raw = (meta.get("power") or "-").strip() or "-"
+    accuracy_raw = (meta.get("accuracy") or "-").strip() or "-"
+    return {
+        "move": move,
+        "display_name": display_name,
+        "learn_method": learn_method,
+        "level": level,
+        "type": type_name,
+        "type_meta": type_meta,
+        "category": category_meta["name"],
+        "category_meta": category_meta,
+        "power": power_raw,
+        "power_display": "-" if power_raw in {"0", "0.0"} else power_raw,
+        "accuracy": accuracy_raw,
+        "accuracy_display": "-" if accuracy_raw.lower() in {"infinite", "inf", "infinity", "true"} else accuracy_raw,
+        "tm": (meta.get("tm") or "").strip(),
+        "description": (meta.get("description") or "").strip(),
+    }
 
 
 @functools.lru_cache(maxsize=4096)
@@ -1301,33 +1351,9 @@ def _parse_moves_list_uncached(raw: str, move_index: Dict[str, Dict[str, str]]) 
                         learn_method = prefix.strip()
                     lookup_move = rest.strip()
 
-            meta = move_index.get(_norm_lookup_id(lookup_move), {})
-            display_name = (meta.get("name") or lookup_move).strip() or lookup_move
-            type_meta = _build_type_meta((meta.get("type") or "-").strip() or "-")
-            category_meta = _build_move_category_meta((meta.get("category") or "-").strip() or "-")
-            power_raw = (meta.get("power") or "-").strip() or "-"
-            accuracy_raw = (meta.get("accuracy") or "-").strip() or "-"
-            accuracy_lower = accuracy_raw.lower()
-            power_display = "-" if power_raw in {"0", "0.0"} else power_raw
-            accuracy_display = "-" if accuracy_lower in {"infinite", "inf", "infinity", "true"} else accuracy_raw
-            out.append(
-                {
-                    "move": move,
-                    "display_name": display_name,
-                    "learn_method": learn_method,
-                    "level": level,
-                    "type": (meta.get("type") or "-").strip() or "-",
-                    "type_meta": type_meta,
-                    "category": category_meta["name"],
-                    "category_meta": category_meta,
-                    "power": power_raw,
-                    "power_display": power_display,
-                    "accuracy": accuracy_raw,
-                    "accuracy_display": accuracy_display,
-                    "tm": (meta.get("tm") or "").strip(),
-                    "description": (meta.get("description") or "").strip(),
-                }
-            )
+            move_id = _norm_lookup_id(lookup_move)
+            metadata = _cached_move_metadata(move_id, tuple(sorted(move_index.get(move_id, {}).items())))[1]
+            out.append(_cached_move_details(move, level, learn_method, metadata))
     return out
 
 
@@ -3840,6 +3866,8 @@ def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
     dataset = current_dataset()
     with _CATALOG_LOCK:
         if dataset.key not in _DATASET_ENTRIES:
+            while len(_DATASET_ENTRIES) >= SELECTION_CACHE_LIMIT:
+                _DATASET_ENTRIES.popitem(last=False)
             token = sightings.INDEX_CONTEXT.set(dataset.sightings)
             try:
                 entries = [normalize_row(row, dataset.index.get("moves", {}), dataset.index.get("abilities", {}),
@@ -3861,8 +3889,6 @@ def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
             finally:
                 sightings.INDEX_CONTEXT.reset(token)
             _DATASET_ENTRIES[dataset.key] = entries
-            while len(_DATASET_ENTRIES) > 8:
-                _DATASET_ENTRIES.popitem(last=False)
         _DATASET_ENTRIES.move_to_end(dataset.key)
         all_entries = _DATASET_ENTRIES[dataset.key]
     # All canonical entries remain routable. Only addon-contributed species
