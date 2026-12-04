@@ -30,6 +30,7 @@ from pack_media import ModelReference, render_model
 from model_cache import prepare_model, reuse_model
 from item_assets import render_item
 from item_cache import missing_icon, write_icon
+from view_cache import load_views, save_views
 from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
 from site_config import load_site_config
 
@@ -3915,6 +3916,29 @@ def _normalize_dataset(dataset):
     return entries
 
 
+def _prepare_dataset(dataset):
+    project = addon_catalog().project
+    prepared = load_views(project, dataset.key, _ReadOnlyMove)
+    if prepared is None:
+        entries = _normalize_dataset(dataset)
+        visible = [entry for entry in entries if entry['species_id'] in dataset.visible_species]
+        token = sightings.INDEX_CONTEXT.set(dataset.sightings)
+        try:
+            choices = _build_filter_options(visible, {}), sightings.collect_options(visible)
+        finally:
+            sightings.INDEX_CONTEXT.reset(token)
+        save_views(project, dataset.key, entries, choices)
+    else:
+        entries, choices = prepared
+    with _CATALOG_LOCK:
+        if dataset.key not in _BROWSE_CHOICES:
+            while len(_BROWSE_CHOICES) >= SELECTION_CACHE_LIMIT:
+                _BROWSE_CHOICES.popitem(last=False)
+        _BROWSE_CHOICES[dataset.key] = choices
+        _BROWSE_CHOICES.move_to_end(dataset.key)
+    return entries
+
+
 def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
     if not include_base and has_request_context() and not selected_addons():
         return []
@@ -3933,7 +3957,7 @@ def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
                     while len(_DATASET_ENTRIES) >= SELECTION_CACHE_LIMIT:
                         _DATASET_ENTRIES.popitem(last=False)
             if all_entries is None:
-                all_entries = _normalize_dataset(dataset)
+                all_entries = _prepare_dataset(dataset)
                 with _CATALOG_LOCK:
                     _DATASET_ENTRIES[dataset.key] = all_entries
             with _CATALOG_LOCK:

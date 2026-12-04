@@ -42,7 +42,7 @@ preflight() {
     source /etc/os-release
     [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || die "This installer targets Ubuntu 24.04 LTS."
     SOURCE_DIR="$(realpath -e -- "$SOURCE_DIR")"
-    for required in app.py addon_data.py site_config.py site.example.toml requirements-production.txt deploy/digitalocean/common.sh; do
+    for required in app.py addon_data.py precache.py view_cache.py site_config.py site.example.toml requirements-production.txt deploy/digitalocean/common.sh; do
         [[ -f "$SOURCE_DIR/$required" ]] || die "Invalid release folder: missing $required"
     done
     if [[ -n "$ADDONS_FROM" ]]; then
@@ -107,12 +107,12 @@ install_dependencies() {
 }
 
 build_data() {
-    local command=build
+    local arguments=()
     if [[ "$SYNC_SOURCE" == 1 || ! -d "$STATE/source/cobblemon/.git" ]]; then
-        command=sync
+        arguments+=(--sync-source)
     fi
     # Match service ownership; no network pulls occur in the web process.
-    (cd -- "$APP" && runuser -u "$ACCOUNT" -- env PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u addon_data.py "$command" --prebuild-models --prebuild-dictionary)
+    (cd -- "$APP" && runuser -u "$ACCOUNT" -- env PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u precache.py "${arguments[@]}")
 }
 
 start_app() {
