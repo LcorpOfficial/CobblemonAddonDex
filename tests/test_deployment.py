@@ -74,16 +74,19 @@ class DeploymentTests(unittest.TestCase):
             project = Path(temporary)
             (project / 'app.py').write_text('# app\n')
             for name in ('addons/secret.zip', 'data/cache.json', 'source/code.py',
-                         '.venv/bin/python', '.env', 'deploy/__pycache__/test.pyc'):
+                         '.venv/bin/python', '.env', 'deploy/__pycache__/test.pyc',
+                         'custom/site.toml', 'custom/logo.png'):
                 path = project / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'exclude')
+            (project / 'site.example.toml').write_text('[site]\nname = "Example"\n')
             script = project / 'deploy/digitalocean/setup.sh'
             script.parent.mkdir(parents=True)
             script.write_bytes(b'#!/bin/bash\r\necho ready\r\n')
             output = package(project, project / 'dist/release.zip')
             with ZipFile(output) as archive:
-                self.assertEqual(set(archive.namelist()), {'app.py', 'deploy/digitalocean/setup.sh'})
+                self.assertEqual(set(archive.namelist()), {
+                    'app.py', 'site.example.toml', 'deploy/digitalocean/setup.sh'})
                 self.assertNotIn(b'\r', archive.read('deploy/digitalocean/setup.sh'))
 
     def test_production_worker_warms_shared_dataset(self):

@@ -2,8 +2,8 @@
 {% block title %}Home | {{ site_name }}{% endblock %}
 {% block content %}
 <section class="hero">
-  <h1>Cobblemon Addon Dex</h1>
-  <p>Explore Pokémon added or changed by your enabled addons.</p>
+  <h1>{{ site_name }}</h1>
+  <p>{{ site_description }}</p>
   <form action="{{ url_for('browse') }}" method="get" class="search-form" autocomplete="off">
     <input name="q" type="search" placeholder="Search species or form (e.g. Vulpix Alolan)" data-live-search-target="home-search-suggestions">
     <button type="submit">Search</button>

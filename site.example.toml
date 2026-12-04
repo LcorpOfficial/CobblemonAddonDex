@@ -1,0 +1,23 @@
+# Copy this file to custom/site.toml for local use.
+# On a Droplet, edit /var/lib/cobblemon-addon-dex/custom/site.toml instead.
+# Restart the site after changes. Updates preserve the custom folder.
+
+[site]
+name = "Cobblemon Addon Dex"
+short_name = "Addon Dex"
+description = "Explore Pokémon added or changed by your enabled addons."
+# Put your square 512 x 512 PNG alongside site.toml, then set logo = "logo.png".
+# Leave empty to use the bundled logo.
+logo = ""
+footer_text = ""
+
+[colors]
+# Uncomment any colors you want to change. Use quoted six-digit hex colors.
+# bg = "#0f1722"
+# paper = "#182231"
+# text = "#edf4ff"
+# muted = "#a9b8cf"
+# accent = "#4ca37a"
+# accent_dark = "#367a5a"
+# border = "#394555"
+# theme = "#152134"

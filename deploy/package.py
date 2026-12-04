@@ -9,7 +9,7 @@ DEFINITIONS_PACK = Path('addons/zz-lasers-dictionary-definitions')
 
 def package(project, output):
     files = set(project.glob("*.py")) | set(project.glob("requirements*.txt"))
-    files.update(path for name in ("README.md", "LICENSE", ".gitattributes")
+    files.update(path for name in ("README.md", "LICENSE", ".gitattributes", "site.example.toml")
                  if (path := project / name).is_file())
     for name in ('pack.mcmeta', 'data/laserdex/dex_dictionary/definitions.json'):
         path = project / DEFINITIONS_PACK / name

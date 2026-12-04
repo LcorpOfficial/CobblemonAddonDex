@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import functools
+import hashlib
 import json
 import re
 import ast
@@ -28,6 +29,7 @@ from addon_data import AddonCatalog, sync_source
 from pack_media import ModelReference, render_model
 from item_assets import render_item
 from runtime_config import configure_proxy
+from site_config import load_site_config
 
 app = Flask(__name__)
 configure_proxy(app)
@@ -41,8 +43,8 @@ STATIC_MODELS_DIR = BASE_DIR / "static" / "models"
 MEDIA_CACHE_PATH = BASE_DIR / "data" / "media_resolution_cache.json"
 MEDIA_CACHE_VERSION = 2
 POKEMON_IMAGE_EXCLUDED_DIRS = {"items"}
-SITE_NAME = "Cobblemon Addon Dex"
-SITE_LOGO_PATH = "images/logo.png"
+CUSTOM_DIR = BASE_DIR / "custom"
+SITE_CONFIG = load_site_config(CUSTOM_DIR)
 ADDON_COOKIE = "cobblemon_addon_dex_selection"
 _CATALOG = None
 _CATALOG_LOCK = threading.RLock()
@@ -316,11 +318,15 @@ def _site_asset_version() -> str:
         BASE_DIR / "static" / "js" / "addons.js",
         BASE_DIR / "static" / "service-worker.js",
         BASE_DIR / "static" / "manifest.webmanifest",
-        BASE_DIR / "static" / SITE_LOGO_PATH,
+        BASE_DIR / "static" / "images" / "logo.png",
         BASE_DIR / "templates" / "base.html",
+        CUSTOM_DIR / "site.toml",
     ]
-    signatures = [path.stat().st_mtime_ns for path in candidates if path.exists()]
-    return f"{max(signatures, default=0):x}"
+    if SITE_CONFIG.logo_path is not None:
+        candidates.append(SITE_CONFIG.logo_path)
+    signatures = [(path.stat().st_mtime_ns, path.stat().st_size)
+                  for path in candidates if path.exists()]
+    return hashlib.sha256(repr(signatures).encode()).hexdigest()[:16]
 
 
 SITE_ASSET_VERSION = _site_asset_version()
@@ -600,13 +606,37 @@ def inject_site_constants() -> Dict[str, str]:
     catalog = addon_catalog()
     selected = selected_addons()
     return {
-        "site_name": SITE_NAME,
-        "site_logo_url": url_for("static", filename=SITE_LOGO_PATH, v=SITE_ASSET_VERSION),
+        "site_name": SITE_CONFIG.name,
+        "site_short_name": SITE_CONFIG.short_name,
+        "site_description": SITE_CONFIG.description,
+        "site_footer_text": SITE_CONFIG.footer_text,
+        "site_custom_logo": SITE_CONFIG.logo_path is not None,
+        "site_theme_color": SITE_CONFIG.theme_color,
+        "site_colors": SITE_CONFIG.colors,
+        "site_logo_url": url_for("site_logo", v=SITE_ASSET_VERSION),
         "site_asset_version": SITE_ASSET_VERSION,
         "configured_addons": catalog.addons,
         "enabled_addons": selected,
         "addon_warnings": catalog.warnings,
     }
+
+
+@app.get("/site-logo.png")
+def site_logo() -> Response:
+    path = SITE_CONFIG.logo_path or BASE_DIR / "static" / "images" / "logo.png"
+    response = send_file(path, mimetype="image/png", conditional=True)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.get("/static/manifest.webmanifest")
+def site_manifest() -> Response:
+    manifest = json.loads((BASE_DIR / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    manifest.update(name=SITE_CONFIG.name, short_name=SITE_CONFIG.short_name,
+                    description=SITE_CONFIG.description, theme_color=SITE_CONFIG.theme_color,
+                    background_color=SITE_CONFIG.colors.get("bg", manifest["background_color"]))
+    manifest["icons"][0]["src"] = url_for("site_logo", v=SITE_ASSET_VERSION)
+    return Response(json.dumps(manifest), mimetype="application/manifest+json")
 
 
 @app.route("/service-worker.js")
@@ -623,6 +653,9 @@ def service_worker() -> Response:
 @app.after_request
 def set_cache_headers(response: Response) -> Response:
     if request.path == "/service-worker.js":
+        return response
+    if request.endpoint in {"site_logo", "site_manifest"}:
+        response.headers["Cache-Control"] = "no-cache"
         return response
     if request.path.startswith("/static/"):
         if request.args.get("v"):

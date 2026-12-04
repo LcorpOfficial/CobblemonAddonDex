@@ -8,15 +8,18 @@
   <link rel="shortcut icon" href="{{ site_logo_url }}" type="image/png">
   <link rel="apple-touch-icon" href="{{ site_logo_url }}">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Addon Dex">
+  <meta name="apple-mobile-web-app-title" content="{{ site_short_name }}">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="theme-color" content="#152134">
-  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest', v=site_asset_version) }}">
+  <meta name="theme-color" content="{{ site_theme_color }}">
+  <link rel="manifest" href="{{ url_for('site_manifest', v=site_asset_version) }}">
   {% if request.endpoint not in ('dictionary', 'dictionary_entry') %}
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="modulepreload" href="https://unpkg.com/@google/model-viewer@4.3.1/dist/model-viewer.min.js">
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=site_asset_version) }}">
+  {% if site_colors %}
+  <style>:root { {% for key, value in site_colors.items() %}--{{ key|replace('_', '-') }}: {{ value }}; {% endfor %} }</style>
+  {% endif %}
   {% if request.endpoint not in ('dictionary', 'dictionary_entry') %}
   <script type="module" src="https://unpkg.com/@google/model-viewer@4.3.1/dist/model-viewer.min.js"></script>
   {% endif %}
@@ -77,9 +80,14 @@
     {% block content %}{% endblock %}
   </main>
 
+  {% if site_footer_text or not site_custom_logo %}
   <footer class="site-footer">
+    {% if site_footer_text %}<p>{{ site_footer_text }}</p>{% endif %}
+    {% if not site_custom_logo %}
     Site icon by <a href="https://www.flaticon.com/authors/roundicons-freebies">Roundicons Freebies</a> on <a href="https://www.flaticon.com/">Flaticon</a>.
+    {% endif %}
   </footer>
+  {% endif %}
 
   <script src="{{ url_for('static', filename='js/app.js', v=site_asset_version) }}"></script>
   <script>

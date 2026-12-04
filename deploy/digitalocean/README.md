@@ -26,6 +26,14 @@ Replace `dex.example.com` with your domain. Setup installs dependencies, downloa
 assets and starts the site with automatic HTTPS. The first run takes several
 minutes. Open **https://dex.example.com** when it finishes.
 
+## Customize
+
+Edit `/var/lib/cobblemon-addon-dex/custom/site.toml` for the title, logo and colors.
+Put your custom logo in the same folder, then run
+`sudo systemctl restart cobblemon-addon-dex`.
+See the [branding example](../../README.md#customize-the-site). Manual and automatic
+updates preserve this folder; back it up separately.
+
 ## Update
 
 From your cloned `CobblemonAddonDex` folder:
@@ -36,7 +44,7 @@ sudo bash deploy/digitalocean/update.sh --addons-from "$PWD/addons"
 ```
 
 This deploys the latest code and copies new or replaced addons. Expect brief
-downtime. Installed addons and generated data are preserved. Add `--sync-source`
+downtime. Installed addons, branding and generated data are preserved. Add `--sync-source`
 to also update the base Cobblemon assets.
 
 ## Automatic updates (optional)

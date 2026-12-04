@@ -6,6 +6,7 @@ source/minecraft-assets/
 /data/
 logs/
 dist/
+/custom/
 addons/*
 !addons/.gitkeep
 !addons/zz-lasers-dictionary-definitions/

@@ -50,20 +50,38 @@ Addon authors can describe custom mechanics using [Dictionary metadata](docs/dic
 
 ## Customize the site
 
-Edit these files in your `CobblemonAddonDex` repo:
+Your branding lives in a separate folder that manual and automatic updates preserve.
 
-| Change | Where |
-| --- | --- |
-| Site name in the header and browser tabs | Set `SITE_NAME` near the top of [app.py](app.py), e.g. `SITE_NAME = "My Server Dex"`. |
-| Logo and browser icon | Replace [static/images/logo.png](static/images/logo.png) with your own square **512 × 512 PNG**, keeping the filename. |
-| Homepage heading and description | Edit the `<h1>` and intro paragraph in [templates/home.html](templates/home.html). |
-| Colors | Edit the `:root` variables at the top of [static/css/style.css](static/css/style.css), such as `--bg`, `--text` and `--accent`. |
-| Name when saved to a phone's home screen | Edit `name` and `short_name` in [static/manifest.webmanifest](static/manifest.webmanifest), and `apple-mobile-web-app-title` in [templates/base.html](templates/base.html). |
-| Footer text and links | Edit the `<footer>` in [templates/base.html](templates/base.html). |
+- **Local:** create a `custom/` folder and copy [site.example.toml](site.example.toml)
+  to `custom/site.toml`.
+- **Droplet:** setup creates `/var/lib/cobblemon-addon-dex/custom/site.toml`.
+  Edit that file with `sudo nano /var/lib/cobblemon-addon-dex/custom/site.toml`.
 
-Restart the local site after editing. On a Droplet, run the update command in the
-[deployment guide](deploy/digitalocean/README.md#update) to publish your changes.
-If you use automatic Git updates, commit your customizations to your repository.
+For example:
+
+```toml
+[site]
+name = "My Server Dex"
+short_name = "My Dex"
+description = "Explore the Pokémon on our server."
+logo = "logo.png"
+footer_text = "Welcome to our community!"
+
+[colors]
+accent = "#4ca37a"
+accent_dark = "#367a5a"
+```
+
+Put your square **512 × 512 PNG** beside `site.toml` and set `logo` to its
+filename. Leave `logo = ""` to keep the bundled icon. The name and logo apply to
+the header, browser tabs, homepage and mobile app. The example file lists the
+available colors; footer text is plain text.
+
+Restart the site after editing. On a Droplet, run
+`sudo systemctl restart cobblemon-addon-dex`. Git ignores `custom/`, and deployment
+keeps the Droplet's branding in persistent storage. Back up this folder separately.
+If you previously edited app files for branding, move those values into `site.toml`
+and undo those app edits before using automatic updates.
 
 ## Hosting
 

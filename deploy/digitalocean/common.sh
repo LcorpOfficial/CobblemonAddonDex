@@ -40,7 +40,7 @@ preflight() {
     source /etc/os-release
     [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || die "This installer targets Ubuntu 24.04 LTS."
     SOURCE_DIR="$(realpath -e -- "$SOURCE_DIR")"
-    for required in app.py addon_data.py requirements-production.txt deploy/digitalocean/common.sh; do
+    for required in app.py addon_data.py site_config.py site.example.toml requirements-production.txt deploy/digitalocean/common.sh; do
         [[ -f "$SOURCE_DIR/$required" ]] || die "Invalid release folder: missing $required"
     done
     if [[ -n "$ADDONS_FROM" ]]; then
@@ -59,8 +59,8 @@ prepare_directories() {
         useradd --system --user-group --home-dir "$STATE" --shell /usr/sbin/nologin "$ACCOUNT"
     fi
     install -d -m 0755 "$INSTALL" "$APP"
-    install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0750 "$STATE" "$STATE/addons" "$STATE/source" "$STATE/data"
-    for folder in addons source data; do
+    install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0750 "$STATE" "$STATE/addons" "$STATE/source" "$STATE/data" "$STATE/custom"
+    for folder in addons source data custom; do
         if [[ -L "$APP/$folder" ]]; then
             [[ "$(readlink -f -- "$APP/$folder")" == "$STATE/$folder" ]] || die "Unexpected $folder symlink."
         elif [[ -e "$APP/$folder" ]]; then
@@ -69,6 +69,11 @@ prepare_directories() {
             ln -s -- "$STATE/$folder" "$APP/$folder"
         fi
     done
+    if [[ ! -e "$STATE/custom/site.toml" ]]; then
+        install -o root -g "$ACCOUNT" -m 0640 "$SOURCE_DIR/site.example.toml" "$STATE/custom/site.toml"
+    fi
+    # Reject invalid branding before stopping the running application.
+    python3 "$SOURCE_DIR/site_config.py" "$STATE/custom"
 }
 
 copy_release() {
@@ -77,7 +82,7 @@ copy_release() {
         rsync -rlt --delete --chmod=D755,F644 \
             --exclude='/.git/' --exclude='/.github/' --exclude='/.venv/' \
             --exclude='/.codex/' --exclude='/.agents/' --exclude='/.aws/' \
-            --exclude='/addons' --exclude='/source' --exclude='/data' \
+            --exclude='/addons' --exclude='/source' --exclude='/data' --exclude='/custom' \
             --exclude='/logs' --exclude='/dist' --exclude='__pycache__/' --exclude='*.pyc' \
             "$SOURCE_DIR/" "$APP/"
     fi
