@@ -11,6 +11,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import threading
 import zipfile
 from collections import OrderedDict
@@ -371,128 +372,162 @@ class AddonCatalog:
             if key in self.combinations:
                 self.combinations.move_to_end(key)
                 return self.combinations[key]
-        # Wait for builds before taking the catalog lock, so a queued cold
-        # selection also leaves existing selections available to other visitors.
-        with _BUILD_LOCK, self.lock:
-            selected = self.selection(requested)
-            key = hashlib.sha256((self.revision + "|".join(selected)).encode()).hexdigest()
-            if key in self.combinations:
-                self.combinations.move_to_end(key)
-                return self.combinations[key]
-            # Release the oldest retained selection before allocating another.
-            while len(self.combinations) >= SELECTION_CACHE_LIMIT:
-                self.combinations.popitem(last=False)
-            layers = [self.base] + [a for a in self.addons if a.id in selected]
-            resources = {}
-            species = {}
-            visible = set()
-            language_targets = set()
-            # Determine winning addition resource locations before applying
-            # layer patches, so shadowed additions never leave stale fields.
-            addition_owners = {path: layer.id for layer in layers for path in layer.resources
-                               if "/species_additions/" in path and path.endswith(".json")}
-            for layer in layers:
-                additions = []
-                for path, content in sorted(layer.resources.items()):
-                    if '/bedrock/' in path and any(folder in path for folder in ('/animations/', '/posers/', '/models/')):
-                        resources[path] = content
-                        continue
-                    if not path.endswith(".json") or not any(fragment in path for fragment in (
-                        "/species/", "/species_additions/", "/lang/", "/spawn_pool", "/habitat",
-                        "/bedrock/", "/pokemon_interactions/", "/species_feature_assignments/", "/dex_entries/", "/dex_additions/")):
-                        resources[path] = content
-                        continue
-                    if "/lang/" in path:
-                        if not path.endswith("/en_us.json"):
-                            resources[path] = content
-                            continue
-                        payload = generator._read_lang_json_text(content.decode("utf-8-sig"), layer.fingerprint + path) or {}
-                        if layer is not self.base:
-                            for translation_key in payload:
-                                match = re.search(r"\.species\.([^.]+)\.(?:name|desc|description)$", translation_key)
-                                if match:
-                                    language_targets.add(species_id(match.group(1)))
-                        if path in resources:
-                            previous = read_json(resources[path], path)
-                            previous.update(payload)
-                            payload = previous
-                        resources[path] = json.dumps(payload).encode()
-                        continue
-                    payload = read_json(content, f"{layer.name}/{path}")
-                    if layer is not self.base:
-                        visible.update(_touches(path, payload))
-                    if "/species/" in path:
-                        sid = species_id(PurePosixPath(path).stem)
-                        species[sid] = merge_payload(species.get(sid, {}), payload)
-                    elif "/species_additions/" in path:
-                        # Equal resource locations shadow earlier packs. The
-                        # remaining additions apply in stable addon order.
-                        if addition_owners.get(path) == layer.id:
-                            additions.append(payload)
-                    else:
-                        resources[path] = content
-                for payload in additions:
-                    target = species_id(payload.get("target", ""))
-                    if target in species:
-                        species[target] = merge_payload(species[target], payload, addition=True)
-            for sid, payload in species.items():
-                resources[f"data/cobblemon/species/{sid}.json"] = json.dumps(payload).encode()
-            for target in language_targets:
-                candidates = [sid for sid in species if target.startswith(sid)]
-                if candidates:
-                    visible.add(max(candidates, key=len))
-            cache_file = self.project / "data" / "combinations" / f"{key}.json"
-            cached = None
-            if cache_file.exists():
-                try:
-                    cached = read_json(cache_file.read_bytes(), str(cache_file))
-                except ValueError:
-                    pass
-            if cached is None:
-                text_resources = {f"/{hashlib.sha256(content).hexdigest()}/{path}": content.decode("utf-8-sig")
-                                  for path, content in resources.items() if path.endswith((".json", ".js"))
-                                  and not ('/bedrock/' in path and any(folder in path for folder in ('/animations/', '/posers/', '/models/')))}
-                token = generator.RESOURCE_CONTEXT.set(text_resources)
-                try:
-                    if len(generator._PARSED_JSON_CACHE) > 32768:
-                        generator._clear_source_discovery_caches()
-                    root = self._showdown()
-                    translations = generator._collect_translations(root)
-                    rows = generator.build_rows(root, translations)
-                    item_icons = enrich_item_icons(rows,resources,self.vanilla,key)
-                    media = PackMedia(resources)
-                    visible.update(media.affected_species({path for layer in layers[1:] for path in layer.resources}))
-                    # Keep the on-disk cache compact and JSON serializable.
-                    for row in rows:
-                        reference = media.resolve(row)
-                        if reference:
-                            row["pack_geometry"] = reference.geometry
-                            row["pack_texture"] = reference.texture
-                            row["pack_model_spec"] = reference.spec()
-                            row["pack_model_id"] = hashlib.sha256(json.dumps(reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
-                        shiny_reference = media.resolve(row, shiny=True)
-                        if shiny_reference and shiny_reference != reference:
-                            row["pack_shiny_model_spec"] = shiny_reference.spec()
-                            row["pack_shiny_model_id"] = hashlib.sha256(json.dumps(shiny_reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
-                        for field_name in list(row):
-                            if field_name.startswith("_") or field_name.startswith("raw_"):
-                                row.pop(field_name)
-                    cached = {
-                        "rows": rows,
-                        "item_icons": item_icons,
-                        "visible_species": sorted(visible),
-                        "index": generator._collect_move_ability_index(root, translations),
-                        "sightings": generator._collect_sightings_index(root, translations=translations),
-                    }
-                finally:
-                    generator.RESOURCE_CONTEXT.reset(token)
-                cache_file.parent.mkdir(parents=True, exist_ok=True)
-                temporary = cache_file.with_suffix(".tmp")
-                temporary.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
-                temporary.replace(cache_file)
-            dataset = Dataset(key, cached["rows"], frozenset(cached["visible_species"]), cached["index"], cached["sightings"], resources, cached["item_icons"])
-            self.combinations[key] = dataset
+        # Serialize builds without making cached visitors wait on the catalog.
+        with _BUILD_LOCK:
+            with self.lock:
+                selected = self.selection(requested)
+                key = hashlib.sha256((self.revision + "|".join(selected)).encode()).hexdigest()
+                if key in self.combinations:
+                    self.combinations.move_to_end(key)
+                    return self.combinations[key]
+                while len(self.combinations) >= SELECTION_CACHE_LIMIT:
+                    self.combinations.popitem(last=False)
+            dataset = self._load_dataset(selected, key)
+            with self.lock:
+                self.combinations[key] = dataset
             return dataset
+
+    def _load_dataset(self, selected, key):
+        layers = [self.base] + [a for a in self.addons if a.id in selected]
+        cache_file = self.project / "data" / "combinations" / f"{key}.json"
+        if cache_file.exists():
+            try:
+                cached = read_json(cache_file.read_bytes(), str(cache_file))
+                if 'merged_resources' in cached:
+                    resources = {path: content for layer in layers for path, content in layer.resources.items()
+                                 if not (path.endswith('.json') and
+                                         any(part in path for part in ('/species/', '/species_additions/')))}
+                    resources.update({path: content.encode('utf-8')
+                                      for path, content in cached['merged_resources'].items()})
+                    return self._dataset_payload(key, cached, resources)
+            except ValueError:
+                pass
+        resources = {}
+        species = {}
+        visible = set()
+        language_targets = set()
+        # Determine winning addition resource locations before applying
+        # layer patches, so shadowed additions never leave stale fields.
+        addition_owners = {path: layer.id for layer in layers for path in layer.resources
+                           if "/species_additions/" in path and path.endswith(".json")}
+        for layer in layers:
+            additions = []
+            for path, content in sorted(layer.resources.items()):
+                if '/bedrock/' in path and any(folder in path for folder in ('/animations/', '/posers/', '/models/')):
+                    resources[path] = content
+                    continue
+                if not path.endswith(".json") or not any(fragment in path for fragment in (
+                    "/species/", "/species_additions/", "/lang/", "/spawn_pool", "/habitat",
+                    "/bedrock/", "/pokemon_interactions/", "/species_feature_assignments/", "/dex_entries/", "/dex_additions/")):
+                    resources[path] = content
+                    continue
+                if "/lang/" in path:
+                    if not path.endswith("/en_us.json"):
+                        resources[path] = content
+                        continue
+                    payload = generator._read_lang_json_text(content.decode("utf-8-sig"), layer.fingerprint + path) or {}
+                    if layer is not self.base:
+                        for translation_key in payload:
+                            match = re.search(r"\.species\.([^.]+)\.(?:name|desc|description)$", translation_key)
+                            if match:
+                                language_targets.add(species_id(match.group(1)))
+                    if path in resources:
+                        previous = read_json(resources[path], path)
+                        previous.update(payload)
+                        payload = previous
+                    resources[path] = json.dumps(payload).encode()
+                    continue
+                payload = read_json(content, f"{layer.name}/{path}")
+                if layer is not self.base:
+                    visible.update(_touches(path, payload))
+                if "/species/" in path:
+                    sid = species_id(PurePosixPath(path).stem)
+                    species[sid] = merge_payload(species.get(sid, {}), payload)
+                elif "/species_additions/" in path:
+                    # Equal resource locations shadow earlier packs. The
+                    # remaining additions apply in stable addon order.
+                    if addition_owners.get(path) == layer.id:
+                        additions.append(payload)
+                else:
+                    resources[path] = content
+            for payload in additions:
+                target = species_id(payload.get("target", ""))
+                if target in species:
+                    species[target] = merge_payload(species[target], payload, addition=True)
+        for sid, payload in species.items():
+            resources[f"data/cobblemon/species/{sid}.json"] = json.dumps(payload).encode()
+        for target in language_targets:
+            candidates = [sid for sid in species if target.startswith(sid)]
+            if candidates:
+                visible.add(max(candidates, key=len))
+        cache_file = self.project / "data" / "combinations" / f"{key}.json"
+        cached = None
+        if cache_file.exists():
+            try:
+                cached = read_json(cache_file.read_bytes(), str(cache_file))
+            except ValueError:
+                pass
+        if cached is None:
+            text_resources = {f"/{hashlib.sha256(content).hexdigest()}/{path}": content.decode("utf-8-sig")
+                              for path, content in resources.items() if path.endswith((".json", ".js"))
+                              and not ('/bedrock/' in path and any(folder in path for folder in ('/animations/', '/posers/', '/models/')))}
+            token = generator.RESOURCE_CONTEXT.set(text_resources)
+            try:
+                if len(generator._PARSED_JSON_CACHE) > 32768:
+                    generator._clear_source_discovery_caches()
+                root = self._showdown()
+                translations = generator._collect_translations(root)
+                rows = generator.build_rows(root, translations)
+                item_icons = enrich_item_icons(rows,resources,self.vanilla,key)
+                media = PackMedia(resources)
+                visible.update(media.affected_species({path for layer in layers[1:] for path in layer.resources}))
+                # Keep the on-disk cache compact and JSON serializable.
+                for row in rows:
+                    reference = media.resolve(row)
+                    if reference:
+                        row["pack_geometry"] = reference.geometry
+                        row["pack_texture"] = reference.texture
+                        row["pack_model_spec"] = reference.spec()
+                        row["pack_model_id"] = hashlib.sha256(json.dumps(reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
+                    shiny_reference = media.resolve(row, shiny=True)
+                    if shiny_reference and shiny_reference != reference:
+                        row["pack_shiny_model_spec"] = shiny_reference.spec()
+                        row["pack_shiny_model_id"] = hashlib.sha256(json.dumps(shiny_reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
+                    for field_name in list(row):
+                        if field_name.startswith("_") or field_name.startswith("raw_"):
+                            row.pop(field_name)
+                cached = {
+                    "rows": rows,
+                    "item_icons": item_icons,
+                    "visible_species": sorted(visible),
+                    "index": generator._collect_move_ability_index(root, translations),
+                    "sightings": generator._collect_sightings_index(root, translations=translations),
+                }
+            finally:
+                generator.RESOURCE_CONTEXT.reset(token)
+                generator._clear_source_discovery_caches()
+            cached['merged_resources'] = {
+                path: content.decode('utf-8')
+                for path, content in resources.items()
+                if path.startswith('data/cobblemon/species/')
+                or ('/lang/' in path and path.endswith('/en_us.json'))
+            }
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_file.with_suffix(".tmp")
+            temporary.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(cache_file)
+        return self._dataset_payload(key, cached, resources)
+
+    @staticmethod
+    def _dataset_payload(key, cached, resources):
+        # Long serialized fields repeat across forms and selections. Interning
+        # preserves their exact values while avoiding another copy per dataset.
+        for row in cached['rows']:
+            for field, value in row.items():
+                if isinstance(value, str) and len(value) >= 128:
+                    row[field] = sys.intern(value)
+        return Dataset(key, cached["rows"], frozenset(cached["visible_species"]), cached["index"],
+                       cached["sightings"], resources, cached["item_icons"])
 
 
 if __name__ == "__main__":

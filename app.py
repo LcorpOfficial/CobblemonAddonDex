@@ -27,7 +27,7 @@ import sightings
 from resource_names import strip_resource_namespace
 from addon_data import AddonCatalog, sync_source
 from pack_media import ModelReference, render_model
-from model_cache import write_model
+from model_cache import prepare_model, reuse_model
 from item_assets import render_item
 from item_cache import missing_icon, write_icon
 from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
@@ -50,6 +50,7 @@ SITE_CONFIG = load_site_config(CUSTOM_DIR)
 ADDON_COOKIE = "cobblemon_addon_dex_selection"
 _CATALOG = None
 _CATALOG_LOCK = threading.RLock()
+_NORMALIZE_LOCK = threading.Lock()
 _DATASET_ENTRIES = OrderedDict()
 _BROWSE_CHOICES = OrderedDict()
 _PACK_MEDIA_LOCK = threading.Lock()
@@ -269,14 +270,16 @@ def pack_model(dataset_key, model_id):
     if match is None:
         abort(404)
     row, prefix = match
+    spec = row.get(f"{prefix}_model_spec")
+    if spec is None:
+        spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
+    reference = ModelReference(**spec)
+    if reuse_model(output, dataset.resources, reference):
+        return _send_pack_model(output)
     if not output.exists():
         with _PACK_MEDIA_LOCK:
             if not output.exists():
-                spec = row.get(f"{prefix}_model_spec")
-                if spec is None:
-                    spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
-                reference = ModelReference(**spec)
-                write_model(output, dataset.resources, reference, renderer=render_model)
+                prepare_model(output, dataset.resources, reference, renderer=render_model)
     return _send_pack_model(output)
 
 
@@ -1295,12 +1298,26 @@ def _move_list_ids(raw: str) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
-def _parse_moves_list(raw: str, move_index: Dict[str, Dict[str, str]]) -> List[Dict[str, str]]:
+class _ReadOnlyMove(dict):
+    """Cached move records can be shared by forms and addon selections."""
+    __slots__ = ()
+
+    def _immutable(self, *args, **kwargs):
+        raise TypeError('Cached move details are read-only')
+
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _immutable
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _parse_moves_list(raw: str, move_index: Dict[str, Dict[str, str]], *, shared=False) -> List[Dict[str, str]]:
     metadata = tuple(_cached_move_metadata(move, tuple(sorted(move_index.get(move, {}).items())))
                      for move in _move_list_ids(raw))
     # Cache by the metadata actually used by this learnset. Unrelated custom
     # moves must not invalidate every species when an addon is toggled.
-    return [dict(item) for item in _cached_moves_list(raw, metadata)]
+    items = _cached_moves_list(raw, metadata)
+    return list(items) if shared else [dict(item) for item in items]
 
 
 @functools.lru_cache(maxsize=4096)
@@ -1320,7 +1337,7 @@ def _cached_move_details(move: str, level: str, learn_method: str, metadata: tup
     category_meta = _build_move_category_meta((meta.get("category") or "-").strip() or "-")
     power_raw = (meta.get("power") or "-").strip() or "-"
     accuracy_raw = (meta.get("accuracy") or "-").strip() or "-"
-    return {
+    return _ReadOnlyMove({
         "move": move,
         "display_name": display_name,
         "learn_method": learn_method,
@@ -1335,7 +1352,7 @@ def _cached_move_details(move: str, level: str, learn_method: str, metadata: tup
         "accuracy_display": "-" if accuracy_raw.lower() in {"infinite", "inf", "infinity", "true"} else accuracy_raw,
         "tm": (meta.get("tm") or "").strip(),
         "description": (meta.get("description") or "").strip(),
-    }
+    })
 
 
 @functools.lru_cache(maxsize=4096)
@@ -3238,7 +3255,7 @@ def normalize_row(
     row: Dict[str, str],
     move_index: Dict[str, Dict[str, str]],
     ability_index: Dict[str, Dict[str, str]],
-    *, prepare_search: bool = True,
+    *, prepare_search: bool = True, shared_moves: bool = False,
 ) -> Dict[str, Any]:
     row = _RowLookup(row)
     species = (row.get("species_name") or "").strip()
@@ -3357,11 +3374,11 @@ def normalize_row(
         "moves_egg": (row.get("moves_egg") or "").strip(),
         "moves_tutor": (row.get("moves_tutor") or "").strip(),
         "moves_other": (row.get("moves_other") or "").strip(),
-        "moves_level_items": _parse_moves_list((row.get("moves_level_json") or "").strip(), move_index),
-        "moves_tm_items": _parse_moves_list((row.get("moves_tm_json") or "").strip(), move_index),
-        "moves_egg_items": _parse_moves_list((row.get("moves_egg_json") or "").strip(), move_index),
-        "moves_tutor_items": _parse_moves_list((row.get("moves_tutor_json") or "").strip(), move_index),
-        "moves_other_items": _parse_moves_list((row.get("moves_other_json") or "").strip(), move_index),
+        "moves_level_items": _parse_moves_list((row.get("moves_level_json") or "").strip(), move_index, shared=shared_moves),
+        "moves_tm_items": _parse_moves_list((row.get("moves_tm_json") or "").strip(), move_index, shared=shared_moves),
+        "moves_egg_items": _parse_moves_list((row.get("moves_egg_json") or "").strip(), move_index, shared=shared_moves),
+        "moves_tutor_items": _parse_moves_list((row.get("moves_tutor_json") or "").strip(), move_index, shared=shared_moves),
+        "moves_other_items": _parse_moves_list((row.get("moves_other_json") or "").strip(), move_index, shared=shared_moves),
         "evolution_methods": (row.get("evolution_methods") or "").strip(),
         "evolutions": evolutions,
         "pre_evolutions": [],
@@ -3874,39 +3891,54 @@ def _inherit_missing_from_base(entries: List[Dict[str, Any]]) -> None:
                 entry["image_url"] = base["image_url"]
 
 
+def _normalize_dataset(dataset):
+    token = sightings.INDEX_CONTEXT.set(dataset.sightings)
+    try:
+        entries = [normalize_row(row, dataset.index.get("moves", {}), dataset.index.get("abilities", {}),
+                                 prepare_search=False, shared_moves=True)
+                   for row in dataset.rows]
+        for row, entry in zip(dataset.rows, entries):
+            if row.get("pack_model_id"):
+                entry["pack_model_url"] = f"/pack-models/{dataset.key}/{row['pack_model_id']}.gltf"
+            if row.get("pack_shiny_model_id"):
+                entry["shiny_model_url"] = f"/pack-models/{dataset.key}/{row['pack_shiny_model_id']}.gltf"
+        _disambiguate_route_slugs(entries)
+        _inherit_missing_from_base(entries)
+        _attach_spawn_member_links(entries)
+        _attach_evolution_relations(entries)
+        _attach_interaction_links(entries)
+        for entry in entries:
+            _prepare_search_cache(entry)
+        entries.sort(key=lambda e: ((e.get("species_display_name") or e["species_name"]), e["form_name"]))
+    finally:
+        sightings.INDEX_CONTEXT.reset(token)
+    return entries
+
+
 def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
     if not include_base and has_request_context() and not selected_addons():
         return []
     dataset = current_dataset()
     with _CATALOG_LOCK:
-        if dataset.key not in _DATASET_ENTRIES:
-            while len(_DATASET_ENTRIES) >= SELECTION_CACHE_LIMIT:
-                _DATASET_ENTRIES.popitem(last=False)
-            token = sightings.INDEX_CONTEXT.set(dataset.sightings)
-            try:
-                entries = [normalize_row(row, dataset.index.get("moves", {}), dataset.index.get("abilities", {}),
-                                         prepare_search=False)
-                           for row in dataset.rows]
-                for row, entry in zip(dataset.rows, entries):
-                    if row.get("pack_model_id"):
-                        entry["pack_model_url"] = f"/pack-models/{dataset.key}/{row['pack_model_id']}.gltf"
-                    if row.get("pack_shiny_model_id"):
-                        entry["shiny_model_url"] = f"/pack-models/{dataset.key}/{row['pack_shiny_model_id']}.gltf"
-                _disambiguate_route_slugs(entries)
-                _inherit_missing_from_base(entries)
-                _attach_spawn_member_links(entries)
-                _attach_evolution_relations(entries)
-                _attach_interaction_links(entries)
-                for entry in entries:
-                    _prepare_search_cache(entry)
-                entries.sort(key=lambda e: ((e.get("species_display_name") or e["species_name"]), e["form_name"]))
-            finally:
-                sightings.INDEX_CONTEXT.reset(token)
-            _DATASET_ENTRIES[dataset.key] = entries
-        _DATASET_ENTRIES.move_to_end(dataset.key)
-        all_entries = _DATASET_ENTRIES[dataset.key]
-    # All canonical entries remain routable. Only addon-contributed species
-    # participate in browse, featured cards, filter choices and live search.
+        all_entries = _DATASET_ENTRIES.get(dataset.key)
+        if all_entries is not None:
+            _DATASET_ENTRIES.move_to_end(dataset.key)
+    if all_entries is None:
+        # Only builders wait for normalization. Cached pages retain access to
+        # their existing selections while another visitor changes addons.
+        with _NORMALIZE_LOCK:
+            with _CATALOG_LOCK:
+                all_entries = _DATASET_ENTRIES.get(dataset.key)
+                if all_entries is None:
+                    while len(_DATASET_ENTRIES) >= SELECTION_CACHE_LIMIT:
+                        _DATASET_ENTRIES.popitem(last=False)
+            if all_entries is None:
+                all_entries = _normalize_dataset(dataset)
+                with _CATALOG_LOCK:
+                    _DATASET_ENTRIES[dataset.key] = all_entries
+            with _CATALOG_LOCK:
+                _DATASET_ENTRIES.move_to_end(dataset.key)
+    # Canonical entries stay routable; only contributed species appear in browse.
     return all_entries if include_base else [entry for entry in all_entries
                                             if entry["species_id"] in dataset.visible_species]
 
@@ -4416,17 +4448,24 @@ def _browse_choices(entries):
         return _build_filter_options([], {}), sightings.collect_options([])
     dataset = current_dataset()
     with _CATALOG_LOCK:
-        if dataset.key not in _BROWSE_CHOICES:
+        if dataset.key in _BROWSE_CHOICES:
+            _BROWSE_CHOICES.move_to_end(dataset.key)
+            return _BROWSE_CHOICES[dataset.key]
+    with _NORMALIZE_LOCK:
+        with _CATALOG_LOCK:
+            if dataset.key in _BROWSE_CHOICES:
+                _BROWSE_CHOICES.move_to_end(dataset.key)
+                return _BROWSE_CHOICES[dataset.key]
             while len(_BROWSE_CHOICES) >= SELECTION_CACHE_LIMIT:
                 _BROWSE_CHOICES.popitem(last=False)
-            token = sightings.INDEX_CONTEXT.set(dataset.sightings)
-            try:
-                _BROWSE_CHOICES[dataset.key] = (
-                    _build_filter_options(entries, {}), sightings.collect_options(entries))
-            finally:
-                sightings.INDEX_CONTEXT.reset(token)
-        _BROWSE_CHOICES.move_to_end(dataset.key)
-        return _BROWSE_CHOICES[dataset.key]
+        token = sightings.INDEX_CONTEXT.set(dataset.sightings)
+        try:
+            choices = _build_filter_options(entries, {}), sightings.collect_options(entries)
+        finally:
+            sightings.INDEX_CONTEXT.reset(token)
+        with _CATALOG_LOCK:
+            _BROWSE_CHOICES[dataset.key] = choices
+        return choices
 
 
 def _selected_filter_options(choices, filters):

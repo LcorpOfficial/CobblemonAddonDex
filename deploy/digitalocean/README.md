@@ -1,6 +1,8 @@
 # Run on DigitalOcean
 
 Use an **Ubuntu 24.04 LTS Droplet** with SSH access and sudo privileges.
+Start with **at least 2 GB RAM**; larger packs and concurrent addon changes may
+need more. A 1 GB Droplet can spend most of its time swapping during addon changes.
 A domain is optional. Allow inbound TCP **80** in any cloud or Ubuntu firewall;
 also allow **443** if using a domain with HTTPS. Keep SSH access allowed too.
 
@@ -62,6 +64,7 @@ sudo bash deploy/digitalocean/update.sh --addons-from "$PWD/addons"
 This deploys the latest code and copies new or replaced addons. Expect brief
 downtime. Models, dictionary data and item icons for the default addon selection
 are prepared before the site starts; the first update can take several minutes.
+Identical models are reused when visitors change addon selections.
 Installed addons, branding and generated data are preserved. Add `--sync-source`
 to also update the base Cobblemon assets.
 
