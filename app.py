@@ -27,6 +27,7 @@ import sightings
 from resource_names import strip_resource_namespace
 from addon_data import AddonCatalog, sync_source
 from pack_media import ModelReference, render_model
+from model_cache import write_model
 from item_assets import render_item
 from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
 from site_config import load_site_config
@@ -271,11 +272,7 @@ def pack_model(dataset_key, model_id):
                 if spec is None:
                     spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
                 reference = ModelReference(**spec)
-                content = render_model(dataset.resources, reference)
-                output.parent.mkdir(parents=True, exist_ok=True)
-                temporary = output.with_suffix(".tmp")
-                temporary.write_bytes(content)
-                temporary.replace(output)
+                write_model(output, dataset.resources, reference, renderer=render_model)
     response = send_file(output, mimetype="model/gltf+json", max_age=0)
     return response
 

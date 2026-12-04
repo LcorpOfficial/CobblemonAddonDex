@@ -60,7 +60,9 @@ sudo bash deploy/digitalocean/update.sh --addons-from "$PWD/addons"
 ```
 
 This deploys the latest code and copies new or replaced addons. Expect brief
-downtime. Installed addons, branding and generated data are preserved. Add `--sync-source`
+downtime. Models for the default addon selection are prepared before the site
+starts; the first update with this change can take several minutes.
+Installed addons, branding and generated data are preserved. Add `--sync-source`
 to also update the base Cobblemon assets.
 
 ## Automatic updates (optional)

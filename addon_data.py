@@ -480,6 +480,8 @@ class AddonCatalog:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Manage the addon dex base source and indexed data.")
     parser.add_argument("command", choices=["sync", "build"], nargs="?", default="build")
+    parser.add_argument("--prebuild-models", action="store_true",
+                        help="Generate regular and shiny model files before starting the website")
     args = parser.parse_args()
     if args.command == "sync":
         sync_source()
@@ -489,3 +491,10 @@ if __name__ == "__main__":
           f"{len(dataset.rows)} total species/form records.")
     for warning in catalog.warnings:
         print(f"Warning: {warning}")
+    if args.prebuild_models:
+        from model_cache import prebuild_models
+
+        def model_progress(completed, total, built):
+            print(f"Preparing models: {completed}/{total} ready ({built} generated).", flush=True)
+
+        prebuild_models(dataset, BASE_DIR / 'data/models', progress=model_progress)
