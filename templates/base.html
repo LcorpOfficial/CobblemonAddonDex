@@ -59,7 +59,7 @@
             {% for addon in configured_addons %}
             <label class="addon-option">
               <img src="{{ url_for('addon_icon', addon_id=addon.id) }}" alt="" width="44" height="44" loading="lazy">
-              <span class="addon-label"><strong>{{ addon.name }}</strong>{% for warning in addon.warnings %}<small>{{ warning }}</small>{% endfor %}</span>
+              <span class="addon-label"><strong>{{ addon.name }}</strong>{% if addon.mod_ids %}<small>{{ addon.mod_ids|join(', ') }}</small>{% endif %}{% for warning in addon.warnings %}<small>{{ warning }}</small>{% endfor %}</span>
               <input type="checkbox" name="enabled_addon" value="{{ addon.id }}" {% if addon.id in enabled_addons %}checked{% endif %}>
             </label>
             {% endfor %}

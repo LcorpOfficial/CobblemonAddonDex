@@ -44,11 +44,19 @@ addons/
   another-addon.zip
 ```
 
-Addon names and icons come from `pack.mcmeta` and `pack.png` when available.
+For mods, names, IDs, and icons come from NeoForge, Forge, Fabric, or Quilt
+metadata before any bundled pack metadata. The addon menu shows the mod ID
+beneath its name. Mod selection IDs stay stable when a versioned JAR is replaced.
+Standalone packs use `pack.mcmeta` and `pack.png` when available.
 If enabled addons change the same Pokémon, later addons in filename/folder order
 take priority; unchanged data comes from base Cobblemon.
 
 Addon authors can describe custom mechanics using [Dictionary metadata](docs/dictionary-addons.md).
+Dictionary searches support queries such as `flag:slicing type:grass` and
+`-flag:contact`; flag badges open the matching search. Missing item descriptions
+fall back to translated lore from item or Filament definitions.
+Item pages include Minecraft-style recipe diagrams and links to the Pokémon/forms
+that can use the item. **Find drops** opens the matching Pokémon drop filter.
 
 ## Customize the site
 

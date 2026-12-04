@@ -1,0 +1,81 @@
+{% macro slot(ingredient, output=false) -%}
+<div class="recipe-slot{% if output %} recipe-slot--output{% endif %}{% if not ingredient %} recipe-slot--empty{% endif %}" {% if ingredient %}title="{{ ingredient.label or ingredient.options|map(attribute='name')|join(' or ') }}{% if ingredient.note %} · {{ ingredient.note }}{% endif %}"{% endif %}>
+  {% if ingredient %}
+    {% for option in ingredient.options %}
+    <a class="recipe-alternative" href="{{ url_for('dictionary_entry', section='held_items', entry_id=option.id) }}" {% if not loop.first %}hidden{% endif %} aria-label="{{ option.name }}{% if ingredient.label %} · {{ ingredient.label }}{% endif %}">
+      <img src="{{ option.icon_url }}" alt="{{ option.name }}" width="32" height="32" loading="lazy" decoding="async">
+      {% set count = option.count|default(ingredient.count) %}{% if count != 1 %}<span class="recipe-stack">{{ count }}</span>{% endif %}
+    </a>
+    {% else %}<span class="recipe-tag" aria-label="{{ ingredient.label }}">{{ '≈' if '(fluid)' in ingredient.label else '#' }}</span>{% endfor %}
+    {% if ingredient.tags %}<span class="recipe-tag-marker" role="img" aria-label="Ingredient tag: {{ ingredient.tags|join(', ') }}" title="Any item in {{ ingredient.tags|join(', ') }}">*</span>{% endif %}
+    {% if ingredient.chance is number and ingredient.chance != 1 %}<span class="recipe-chance">{{ '%g'|format(ingredient.chance * 100) }}%</span>{% endif %}
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro slots(ingredients, output=false) -%}
+<div class="recipe-slots">{% for ingredient in ingredients %}{{ slot(ingredient, output) }}{% endfor %}</div>
+{%- endmacro %}
+
+<section class="item-recipes" aria-labelledby="item-recipes-heading">
+  <h2 id="item-recipes-heading">Recipes</h2>
+  {% if recipes %}
+  <div class="recipe-list">
+  {% for recipe in recipes %}
+    <article class="recipe-card">
+      <h3>{{ recipe.label }}</h3>
+      {% if recipe.conditional %}<p class="recipe-conditional">{{ recipe.conditional }}</p>{% endif %}
+      <div class="recipe-board recipe-board--{{ recipe.layout }}" aria-label="{{ recipe.label }} recipe">
+        {% if recipe.layout in ('crafting', 'pot') %}
+          <div class="recipe-grid" aria-label="3 by 3 ingredient grid">{% for ingredient in recipe.grid %}{{ slot(ingredient) }}{% endfor %}</div>
+          {% if recipe.layout == 'pot' %}
+          <div class="recipe-pot-result">
+            <div><span class="recipe-caption">Seasoning (optional)</span>{{ slots(recipe.seasonings) }}</div>
+            <span class="recipe-arrow recipe-arrow--down" aria-hidden="true"></span>
+            {{ slots(recipe.outputs, true) }}
+          </div>
+          {% else %}
+          <span class="recipe-arrow" aria-hidden="true"></span>{{ slots(recipe.outputs, true) }}
+          {% if 'shapeless' in recipe.type %}<span class="recipe-shapeless" title="Shapeless recipe" aria-label="Shapeless recipe">⤨</span>{% endif %}
+          {% endif %}
+        {% elif recipe.layout == 'furnace' %}
+          <div class="recipe-furnace">{{ slot(recipe.inputs[0]) }}<span class="recipe-flame" aria-label="Heat">♨</span><div class="recipe-fuel">{{ slot(none) }}<span class="recipe-caption">Fuel / heat</span></div></div>
+          <span class="recipe-arrow" aria-hidden="true"></span>{{ slots(recipe.outputs, true) }}
+        {% elif recipe.layout == 'brewing' %}
+          <div class="recipe-brewing">
+            <div class="recipe-reagent">{{ slot(recipe.inputs[0]) }}</div>
+            <div class="recipe-brewing-stem" aria-hidden="true"></div>
+            <div class="recipe-slots" aria-label="Bottle slots">{{ slot(recipe.inputs[1]) }}{{ slot(none) }}{{ slot(none) }}</div>
+          </div>
+          <span class="recipe-arrow" aria-hidden="true"></span>{{ slots(recipe.outputs, true) }}
+        {% elif recipe.layout == 'smithing' %}
+          <div class="recipe-smithing">{% for ingredient in recipe.inputs %}<div>{{ slot(ingredient) }}<span class="recipe-caption">{{ ingredient.role if ingredient else 'Template' }}</span></div>{% endfor %}</div>
+          <span class="recipe-arrow" aria-hidden="true"></span>{{ slots(recipe.outputs, true) }}
+        {% elif recipe.layout == 'stonecutting' %}
+          {{ slots(recipe.inputs) }}<span class="recipe-arrow" aria-hidden="true"></span>{{ slots(recipe.outputs, true) }}
+        {% else %}
+          <div class="recipe-flow-side"><span class="recipe-caption">Inputs</span>{{ slots(recipe.inputs) }}</div>
+          <span class="recipe-arrow" aria-hidden="true"></span>
+          <div class="recipe-process">{% if recipe.stages %}{% for stage in recipe.stages %}<span>{{ stage }}</span>{% if not loop.last %}<span aria-hidden="true">↓</span>{% endif %}{% endfor %}{% else %}{{ recipe.label }}{% endif %}</div>
+          <span class="recipe-arrow" aria-hidden="true"></span>
+          <div class="recipe-flow-side"><span class="recipe-caption">Outputs</span>{{ slots(recipe.outputs, true) }}</div>
+        {% endif %}
+      </div>
+      {% if recipe.notes %}<p class="recipe-notes">{{ recipe.notes|join(' · ') }}</p>{% endif %}
+      <details class="recipe-ingredients">
+        <summary>Ingredients &amp; alternatives</summary>
+        <ul>
+        {% for ingredient in recipe.grid or recipe.inputs %}
+          {% if ingredient %}<li>{% if ingredient.role %}{{ ingredient.role }}: {% endif %}{{ ingredient.count }} × {% if ingredient.label %}{{ ingredient.label }}{% if ingredient.options %} ({% endif %}{% endif %}{% for option in ingredient.options %}<a href="{{ url_for('dictionary_entry', section='held_items', entry_id=option.id) }}">{{ option.name }}</a>{% if not loop.last %} or {% endif %}{% endfor %}{% if ingredient.label and ingredient.options %}){% endif %}{% if ingredient.note %} · {{ ingredient.note }}{% endif %}</li>{% endif %}
+        {% endfor %}
+        {% for seasoning in recipe.seasonings if seasoning %}<li>Optional: {{ seasoning.label }} · {{ seasoning.note }}</li>{% endfor %}
+        </ul>
+      </details>
+      <p class="recipe-source">{{ recipe.source }}</p>
+    </article>
+  {% endfor %}
+  </div>
+  {% else %}
+  <p class="dictionary-scope-note">No recipes for this item are defined in the enabled packs.</p>
+  {% endif %}
+</section>

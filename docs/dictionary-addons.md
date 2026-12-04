@@ -4,8 +4,57 @@ The Dictionary reads base Showdown definitions and enabled addon files under
 `data/<namespace>/moves/`, `abilities/` and `held_items/` (`.js` or `.json`).
 Nested paths such as `data/laserdex/mega_showdown/showdown/moves/` work too.
 Item names, descriptions and icons also use the enabled resource packs.
+When a description is missing, the Dictionary uses lore from the held-item
+definition or a matching `data/<namespace>/filament/item/*.json`,
+`data/<namespace>/item/*.json` or `data/<namespace>/items/*.json` file.
+It reads `lore`, `properties.lore`, `components["minecraft:lore"]` (or `"lore"`),
+and legacy `tag.display.Lore`. Text components and Filament `<lang:'key'>` tags
+resolve against enabled packs' `en_us.json`; formatting is stripped and lore
+lines stay separate. Explicit descriptions take priority. Lore alone does not
+turn a decorative item into a held-item entry.
 Configured `data/<namespace>/tms/*.json` files with a `moveName` supply the 💿 badge;
 a Pokémon's TM learnset alone does not make a move a configured TM.
+
+## Search the Dictionary
+
+Use `flag:slicing` to match an enabled flag by its raw ID, including custom
+addon flags. Click any flag badge to open its search in the current scope.
+Combine filters and text with spaces; every term must match.
+
+- `flag:slicing type:grass` — Grass moves with the slicing flag.
+- `category:physical -flag:contact` — Physical moves without contact.
+- `tm:true` — Moves with a configured TM (`tm:false` excludes them).
+- `addon:"Laser's Additions"` — Entries contributed by a matching addon name.
+- `name:"solar blade"` — A phrase within a name.
+
+`id:` and `description:` are also supported. Text searches ignore case.
+The “Include base Cobblemon” setting and enabled addons still control which
+entries are available.
+
+## Item pages and recipes
+
+Item cards link Mega Evolution users, target forms, and “Usable by” Pokémon to
+their dex entries. **Find drops** searches Pokémon drops for the item.
+
+Item pages show recipes from enabled packs' `data/<namespace>/recipe/` or
+`recipes/` folders. Crafting, furnace, brewing, stonecutting, smithing, and
+Cobblemon Campfire Pot recipes use Minecraft-style inventory layouts. Other
+serializers, including Create, use input → process → output diagrams.
+Counts, chances, item tags, alternative ingredients, and conditional mod recipes
+remain visible. Tag slots have a small corner asterisk and cycle through all
+resolved member icons, including Minecraft, Cobblemon, and enabled addons.
+Minecraft 1.21.1 and Fabric common item tags are bundled beneath the pack layers;
+addon `replace` rules still apply. Alternatives cycle while visible, pause on
+hover or focus,
+and are listed under “Ingredients & alternatives”; reduced-motion preferences
+disable cycling. Recipe ingredients can open their own item pages.
+
+Bundled tag data includes its source URLs and checksums in
+`static/data/item-tags/1.21.1.json`; regenerate it with
+`python deploy/update_recipe_tags.py` when updating that baseline.
+
+Later addons override recipe IDs and tags. Recipes need an identifiable output
+to appear on an item page; runtime-only recipes are not inferred.
 
 ## Describe custom mechanics
 

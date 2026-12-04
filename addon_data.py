@@ -23,6 +23,7 @@ import generate_website_dex_csv as generator
 from pack_media import PackMedia
 from item_assets import VanillaAssets, enrich_item_icons, sync_vanilla_assets
 from runtime_config import SELECTION_CACHE_LIMIT
+from addon_metadata import metadata_file, read_mod_identity
 
 BASE_DIR = Path(__file__).resolve().parent
 OFFICIAL_REPOSITORY = "https://gitlab.com/cable-mc/cobblemon.git"
@@ -123,6 +124,8 @@ class Layer:
     icon: bytes | None = None
     warnings: list[str] = field(default_factory=list)
     fingerprint: str = ""
+    mod_ids: tuple[str, ...] = ()
+    legacy_ids: tuple[str, ...] = ()
 
     def seal(self):
         digest = hashlib.sha256()
@@ -131,6 +134,7 @@ class Layer:
             digest.update(content)
         digest.update(self.name.encode())
         digest.update(self.icon or b"")
+        digest.update("|".join(self.mod_ids).encode())
         self.fingerprint = digest.hexdigest()
 
 
@@ -150,9 +154,15 @@ def _load_layer(path: Path, layer_id: str, *, base=False) -> Layer:
     layer = Layer(layer_id, path.stem)
     metadata = []
     icons = {}
+    mod_metadata = []
+    image_files = {}
 
     def ingest(name: str, content: bytes):
         filename = name.replace("\\", "/").lower()
+        if metadata_file(filename):
+            mod_metadata.append((filename, content))
+        if filename.endswith('.png'):
+            image_files[filename] = content
         if filename.endswith("pack.mcmeta"):
             metadata.append((filename.count("/"), filename, content))
         elif filename.endswith("pack.png"):
@@ -176,7 +186,7 @@ def _load_layer(path: Path, layer_id: str, *, base=False) -> Layer:
                     if lower.endswith((".zip", ".jar")):
                         if "showdown" not in lower:
                             archive(packed.read(member), f"{label}!/{member}", depth + 1)
-                    elif lower.endswith((".json", ".mcmeta", ".png", ".gif", ".glb", ".gltf", ".bin", ".js")):
+                    elif lower.endswith((".json", ".mcmeta", ".png", ".gif", ".glb", ".gltf", ".bin", ".js")) or metadata_file(lower):
                         ingest(f"{label}!/{member}", packed.read(member))
         except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
             raise ValueError(f"Cannot read addon archive {label}: {exc}") from exc
@@ -190,9 +200,31 @@ def _load_layer(path: Path, layer_id: str, *, base=False) -> Layer:
             if file.suffix.lower() in {".zip", ".jar"}:
                 if not base and file.name != "showdown.zip":
                     archive(file.read_bytes(), file.relative_to(path).as_posix())
-            elif file.suffix.lower() in {".json", ".mcmeta", ".png", ".gif", ".glb", ".gltf", ".bin", ".js"}:
+            elif file.suffix.lower() in {".json", ".mcmeta", ".png", ".gif", ".glb", ".gltf", ".bin", ".js"} or metadata_file(file.relative_to(path).as_posix()):
                 ingest(file.relative_to(path).as_posix(), file.read_bytes())
-    for _, filename, content in sorted(metadata):
+    identities = []
+    for filename, content in mod_metadata:
+        try:
+            identity = read_mod_identity(filename, content)
+            if identity:
+                identities.append(identity)
+        except (ValueError, UnicodeError) as exc:
+            layer.warnings.append(f'Cannot read mod metadata {filename}: {exc}')
+    identity = min(identities, key=lambda item: item.priority) if identities and not base else None
+    if identity:
+        layer.mod_ids = identity.ids
+        layer.id = identity.ids[0]
+        layer.legacy_ids = (layer_id,) if layer_id != layer.id else ()
+        layer.name = ' + '.join(plain_text(name) for name in identity.names)
+        for icon in identity.icons:
+            full_path = f'{identity.scope}/{icon}' if identity.scope else icon
+            if full_path in image_files:
+                layer.icon = image_files[full_path]
+                break
+        if layer.icon is None:
+            layer.icon = icons.get(identity.scope)
+    pack_metadata = () if identity else sorted(metadata)
+    for _, filename, content in pack_metadata:
         try:
             meta = read_json(content, filename).get("pack", {})
             name = plain_text(meta.get("name") or meta.get("description")).strip()
@@ -203,9 +235,9 @@ def _load_layer(path: Path, layer_id: str, *, base=False) -> Layer:
             break
         except ValueError as exc:
             layer.warnings.append(str(exc))
-    if not base and not metadata:
-        layer.warnings.append("No pack.mcmeta found; using the folder or archive name.")
-    if layer.icon is None and icons:
+    if not base and not metadata and not identity:
+        layer.warnings.append("No mod or pack metadata found; using the folder or archive name.")
+    if layer.icon is None and icons and not identity:
         layer.icon = icons[sorted(icons)[0]]
     layer.seal()
     return layer
@@ -290,23 +322,31 @@ class AddonCatalog:
                 addon_id += "-" + hashlib.sha256(path.name.encode()).hexdigest()[:8]
                 try:
                     addon = _load_layer(path, addon_id)
+                    if any(existing.id == addon.id for existing in addons):
+                        addon.id += '-'+hashlib.sha256(path.name.encode()).hexdigest()[:8]
+                        addon.warnings.append(f'Duplicate mod ID in {path.name}; keeping this addon as a separate selection.')
                     addons.append(addon)
                 except ValueError as exc:
                     warnings.append(str(exc))
             self.base, self.addons, self.warnings = base, addons, warnings
             self.vanilla = VanillaAssets(self.project)
             code_signature = hashlib.sha256()
-            for module in ("addon_data.py", "generate_website_dex_csv.py", "form_resolution.py", "pokemon_interactions.py", "item_components.py", "sightings.py", "pack_media.py", "bedrock_animation.py", "item_assets.py"):
+            for module in ("addon_data.py", "addon_metadata.py", "generate_website_dex_csv.py", "form_resolution.py", "pokemon_interactions.py", "item_components.py", "sightings.py", "pack_media.py", "bedrock_animation.py", "item_assets.py"):
                 code_signature.update((BASE_DIR / module).read_bytes())
             self.revision = hashlib.sha256((str(SCHEMA_VERSION) + code_signature.hexdigest() + base.fingerprint + self.vanilla.signature +
                                            "".join(a.fingerprint for a in addons)).encode()).hexdigest()
-            self.dictionary_revision = hashlib.sha256(self.revision.encode() + (BASE_DIR / 'dictionary_data.py').read_bytes()).hexdigest()
+            dictionary_signature = hashlib.sha256(self.revision.encode())
+            for module in ('dictionary_data.py', 'item_lore.py', 'dictionary_items.py', 'item_recipes.py'):
+                dictionary_signature.update((BASE_DIR / module).read_bytes())
+            from item_recipes import tag_baseline_signature
+            dictionary_signature.update(tag_baseline_signature(self.vanilla.version).encode())
+            self.dictionary_revision = dictionary_signature.hexdigest()
             self.combinations.clear()
             self.dictionaries.clear()
 
     def selection(self, requested=None) -> tuple[str, ...]:
         wanted = set(requested) if requested is not None else {a.id for a in self.addons}
-        return tuple(a.id for a in self.addons if a.id in wanted)
+        return tuple(a.id for a in self.addons if a.id in wanted or any(alias in wanted for alias in a.legacy_ids))
 
     def _showdown(self) -> Path:
         """Extract only canonical move/ability modules, never execute addon JS."""

@@ -10,8 +10,11 @@
     </div>
     {% endif %}
     <div class="dictionary-entry-actions">
-      {% if entry.modified is defined %}<span class="dictionary-origin" title="{% if entry.modified %}{{ entry.addons|join(', ') }}{% else %}Base Cobblemon{% endif %}">{% if entry.modified %}Addon{% else %}Base{% endif %}</span>{% endif %}
-      <a class="share-btn dictionary-usage" href="{{ entry.usage_url }}" aria-label="Find usage of {{ entry.name }}">Find usage</a>
+      {% if entry.modified is defined %}
+        {% if entry.modified %}{% for addon in entry.addons %}<span class="dictionary-origin">{{ addon }}</span>{% endfor %}
+        {% else %}<span class="dictionary-origin" title="Base Cobblemon">Base</span>{% endif %}
+      {% endif %}
+      <a class="share-btn dictionary-usage" href="{{ entry.usage_url }}" aria-label="Find {% if section == 'held_items' %}drops{% else %}usage{% endif %} of {{ entry.name }}">{% if section == 'held_items' %}Find drops{% else %}Find usage{% endif %}</a>
     </div>
   </div>
   {% if section == 'moves' %}
@@ -27,8 +30,8 @@
   <p class="dictionary-description">{{ (entry.description or 'No description provided.')|replace('\u2014', '-') }}</p>
   {% if entry.flags or entry.fields %}
   <dl class="dictionary-details">
-    {% if entry.flags %}<div><dt>Flags</dt><dd class="dictionary-flags">{% for flag in entry.flags %}<span title="{{ flag.description|replace('\u2014', '-') }}">{{ flag.name|replace('\u2014', '-') }}</span>{% endfor %}</dd></div>{% endif %}
-    {% for field in entry.fields %}<div><dt>{{ field.label|replace('\u2014', '-') }}</dt><dd>{{ field.value|replace('\u2014', '-') }}</dd></div>{% endfor %}
+    {% if entry.flags %}<div><dt>Flags</dt><dd class="dictionary-flags">{% for flag in entry.flags %}<a href="{{ flag.url }}" title="{{ flag.description|replace('\u2014', '-') }}" aria-label="Search for flag {{ flag.id }}">{{ flag.name|replace('\u2014', '-') }}</a>{% endfor %}</dd></div>{% endif %}
+    {% for field in entry.fields %}<div><dt>{{ field.label|replace('\u2014', '-') }}</dt><dd>{% if field.parts %}{% for part in field.parts %}{% if part.species_slug %}<a href="{{ url_for('dex_entry', entry_slug=part.species_slug, form=part.form) }}">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}{% else %}{{ field.value|replace('\u2014', '-') }}{% endif %}</dd></div>{% endfor %}
   </dl>
   {% endif %}
 </article>

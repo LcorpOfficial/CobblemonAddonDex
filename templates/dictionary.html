@@ -11,7 +11,7 @@
   <form action="{{ url_for('dictionary') }}" method="get" class="dictionary-toolbar">
     <input type="hidden" name="tab" value="{{ section }}">
     <label class="dictionary-search">Search dictionary
-      <input type="search" name="q" value="{{ query }}" placeholder="Search names, descriptions or effects">
+      <input type="search" name="q" value="{{ query }}" placeholder="Names, effects or flag:slicing" aria-describedby="dictionary-search-help">
     </label>
     <label class="dictionary-switch">
       <input type="checkbox" name="scope" value="all" {% if include_base %}checked{% endif %} data-dictionary-scope>
@@ -19,6 +19,7 @@
     </label>
     <button type="submit">Search</button>
   </form>
+  <p class="dictionary-scope-note" id="dictionary-search-help">Combine filters like <code>flag:slicing type:grass</code>, exclude with <code>-flag:contact</code>, or quote a phrase.</p>
   <p class="dictionary-scope-note">{% if include_base %}Showing all entries, including base Cobblemon and enabled addons.{% else %}Showing only entries added or modified by enabled addons.{% endif %}</p>
   <nav class="moves-tabs dictionary-tabs" aria-label="Dictionary sections">
     {% for tab in tabs %}

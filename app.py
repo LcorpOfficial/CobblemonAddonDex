@@ -7,6 +7,7 @@ import json
 import re
 import ast
 import random
+import shlex
 import threading
 import io
 from collections import OrderedDict
@@ -33,6 +34,7 @@ from item_cache import missing_icon, write_icon
 from view_cache import load_views, save_views
 from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
 from site_config import load_site_config
+from dictionary_query import compile_query
 
 app = Flask(__name__)
 configure_proxy(app)
@@ -116,12 +118,12 @@ def configure_addons():
         enabled = payload.get("enabled") if isinstance(payload, dict) else None
         if not isinstance(enabled, list) or not all(isinstance(item, str) for item in enabled):
             return jsonify(error="enabled must be a list of addon IDs"), 400
-        unknown = set(enabled) - {addon.id for addon in catalog.addons}
+        unknown = set(enabled) - {identifier for addon in catalog.addons for identifier in (addon.id, *addon.legacy_ids)}
         if unknown:
             return jsonify(error="Unknown addon IDs; reload the page and try again."), 400
         selected = catalog.selection(enabled)
     response = jsonify(enabled=list(selected), addons=[
-        {"id": addon.id, "name": addon.name, "enabled": addon.id in selected,
+        {"id": addon.id, "name": addon.name, "mod_ids": addon.mod_ids, "enabled": addon.id in selected,
          "icon_url": url_for("addon_icon", addon_id=addon.id), "warnings": addon.warnings}
         for addon in catalog.addons
     ], warnings=catalog.warnings, revision=catalog.revision,
@@ -150,11 +152,12 @@ def dictionary():
         section = 'held_items'
     include_base = request.args.get('scope') == 'all'
     query = request.args.get('q', '').strip()[:200]
+    matches = compile_query(query)
     # An empty addon-only view needs no Showdown extraction or data compilation.
     payload = catalog.dictionary(selected) if include_base or selected else {
         'sections': {key: [] for key in ('held_items', 'abilities', 'moves')}, 'warnings': []}
     sections = {key: [row for row in rows if (include_base or row['modified'])
-                     and all(word in row['search'] for word in query.casefold().split())]
+                     and matches(row)]
                 for key, rows in payload['sections'].items()}
     total = len(sections[section])
     pages = max(1, (total+49)//50)
@@ -177,8 +180,9 @@ def _dictionary_entry_url(section, value):
         if not entry_id:
             return ''
         if 'dictionary_held_items' not in g:
-            rows = addon_catalog().dictionary(selected_addons())['sections']['held_items']
-            g.dictionary_held_items = {row['item_id'] for row in rows}
+            payload = addon_catalog().dictionary(selected_addons())
+            g.dictionary_held_items = {row['item_id'] for row in payload['sections']['held_items']}
+            g.dictionary_held_items.update(payload['recipe_items'])
         if entry_id not in g.dictionary_held_items:
             return url_for('browse', item=entry_id, include_forms=1)
     elif section == 'moves':
@@ -196,9 +200,13 @@ def _dictionary_card(section, row):
     elif section == 'abilities':
         usage = {'ability': entry['id']}
     else:
-        usage = {'item': entry['item_id']}
+        usage = {'drop': entry['item_id']}
     entry['url'] = url_for('dictionary_entry', section=section, entry_id=entry.get('item_id') or entry['id'])
     entry['usage_url'] = url_for('browse', include_forms=1, **usage)
+    include_base = request.args.get('scope') == 'all' if request.endpoint == 'dictionary' else not row.get('modified', True)
+    entry['flags'] = [{**flag, 'url': url_for('dictionary', tab=section,
+        scope='all' if include_base else 'addons', q=f'flag:{shlex.quote(flag["id"])}')}
+        for flag in row.get('flags', [])]
     return entry
 
 
@@ -214,13 +222,17 @@ def dictionary_entry(section, entry_id):
     payload = addon_catalog().dictionary(selected_addons())
     id_field = 'item_id' if section == 'held_items' else 'id'
     record = next((row for row in payload['sections'][section] if row[id_field] == key), None)
+    if record is None and section == 'held_items':
+        record = payload['recipe_items'].get(key)
     if record is None:
         if section == 'held_items':
             return redirect(url_for('browse', item=key, include_forms=1))
         record = _dictionary_species_reference(section, key)
     if record is None:
         abort(404)
-    return render_template('dictionary_entry.html', entry=_dictionary_card(section, record), section=section)
+    recipes = [payload['recipes'][recipe] for recipe in payload['recipes_by_output'].get(key, [])] if section == 'held_items' else []
+    return render_template('dictionary_entry.html', entry=_dictionary_card(section, record),
+                           section=section, recipes=recipes)
 
 
 @app.get('/dictionary-icons/<dataset_key>/<icon_id>.png')

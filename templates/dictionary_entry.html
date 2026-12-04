@@ -7,5 +7,9 @@
   </p>
   {% set standalone = true %}
   {% include '_dictionary_card.html' %}
+  {% if section == 'held_items' %}
+  {% include '_item_recipes.html' %}
+  {% if recipes %}<script src="{{ url_for('static', filename='js/recipes.js', v=site_asset_version) }}" defer></script>{% endif %}
+  {% endif %}
 </section>
 {% endblock %}

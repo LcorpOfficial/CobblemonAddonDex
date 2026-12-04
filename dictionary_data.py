@@ -9,6 +9,9 @@ from pathlib import PurePosixPath
 import re
 
 import generate_website_dex_csv as generator
+from item_lore import item_definitions, lore_description
+from dictionary_items import item_reference_parts, species_references
+from item_recipes import build_recipes
 
 SECTIONS = ('held_items', 'abilities', 'moves')
 EXPORTS = {'moves': 'Moves', 'abilities': 'Abilities', 'held_items': 'Items'}
@@ -349,6 +352,7 @@ def build_dictionary(layers, root, vanilla, key):
     raw, texts = canonical(root)
     origins = {section: {} for section in SECTIONS}
     translations, terms, resources, owners, warnings = {}, {}, {}, {}, []
+    translation_owners = {}
     for layer in layers:
         records, language, term_patch, notices = load_layer(layer)
         warnings.extend(notices)
@@ -370,6 +374,8 @@ def build_dictionary(layers, root, vanilla, key):
                 if item_match:
                     origins['held_items'].setdefault(ident(item_match[1]), []).append(layer.name)
             translations[translation_key] = value
+            if layer.id != 'base':
+                translation_owners[translation_key] = layer.name
         for path, content in layer.resources.items():
             resources[path] = content
             if layer.id != 'base':
@@ -389,6 +395,9 @@ def build_dictionary(layers, root, vanilla, key):
             except (ValueError, AttributeError):
                 warnings.append(f'Cannot read TM definition: {path}')
     candidates = item_candidates(resources, translations)
+    definitions = item_definitions((layer.resources for layer in layers), warnings)
+    for item in definitions:
+        candidates.setdefault(item, '')
     item_lookup = {}
     for item in sorted(candidates, key=lambda i: (not i.startswith('cobblemon:'), i)):
         item_lookup.setdefault(ident(item), item)
@@ -414,6 +423,7 @@ def build_dictionary(layers, root, vanilla, key):
         raw['held_items'].setdefault(token, {'item': item})
     output = {section: [] for section in SECTIONS}
     icons = {}
+    species_index = species_references(layers)
     for section in SECTIONS:
         for token, payload in raw[section].items():
             if payload.get('exists') is False or payload.get('functional') is False or payload.get('isPokeball'):
@@ -437,6 +447,16 @@ def build_dictionary(layers, root, vanilla, key):
             description = next((translations[k] for k in desc_keys if translations.get(k)), description)
             changed = set(origins[section].get(token, []))
             if item:
+                if not str(description or '').strip():
+                    used_keys = set()
+                    description = lore_description(payload, translations, used_keys=used_keys)
+                    definition, source = definitions.get(item, ({}, ''))
+                    if not description:
+                        description = lore_description(definition, translations, used_keys=used_keys)
+                        if description and source in owners:
+                            changed.add(owners[source])
+                    if description:
+                        changed.update(translation_owners[key] for key in used_keys if key in translation_owners)
                 namespace, path = item.split(':', 1)
                 for asset in (f'assets/{namespace}/textures/item/{path}.png', f'assets/{namespace}/models/item/{path}.json', f'assets/{namespace}/items/{path}.json'):
                     if asset in owners:
@@ -444,9 +464,14 @@ def build_dictionary(layers, root, vanilla, key):
             flags = payload.get('flags', {})
             row = {'id': token, 'name': str(name), 'description': str(description or ''),
                    'modified': bool(changed), 'addons': sorted(changed), 'fields': details(payload, section, terms),
-                   'flags': [{'name': term(terms, 'flags', flag), 'description': term(terms, 'flags', flag, detail=True)}
+                   'flags': [{'id': flag, 'name': term(terms, 'flags', flag), 'description': term(terms, 'flags', flag, detail=True)}
                              for flag, enabled in flags.items() if enabled] if isinstance(flags, dict) else [],
                    'icon_url': ''}
+            if item:
+                references = item_reference_parts(payload, species_index)
+                for field in row['fields']:
+                    if field['label'] in references:
+                        field['parts'] = references[field['label']]
             if section == 'moves':
                 z_power, max_power = move_powers(payload, token)
                 row.update(type=payload.get('type', 'Unknown'), category=payload.get('category', 'Unknown'),
@@ -461,7 +486,26 @@ def build_dictionary(layers, root, vanilla, key):
                 row.update(item_id=item, icon_url=f'/dictionary-icons/{key}/{icon_id}.png')
             row['search'] = ' '.join([row['id'], row['name'], row['description'], item,
                 str(row.get('type', '')), str(row.get('category', ''))] +
-                [f['value'] for f in row['fields']] + [f['name'] for f in row['flags']]).casefold()
+                [f['value'] for f in row['fields']] +
+                [value for flag in row['flags'] for value in (flag['id'], flag['name'])]).casefold()
             output[section].append(row)
         output[section].sort(key=lambda row: (row['name'].casefold(), row['id']))
-    return {'key': key, 'sections': output, 'item_icons': icons, 'warnings': warnings}
+    recipes = build_recipes(layers, translations, icons, key, warnings,
+        minecraft_version=vanilla.version, known_items=set(candidates) | {'minecraft:'+item for item in vanilla.items})
+    for item, row in recipes['recipe_items'].items():
+        definition, source = definitions.get(item, ({}, ''))
+        namespace, path = item.split(':', 1)
+        files = [source, f'assets/{namespace}/items/{path}.json',
+                 f'assets/{namespace}/models/item/{path}.json', f'assets/{namespace}/textures/item/{path}.png']
+        changed = {owners[path] for path in files if path in owners}
+        changed.update(translation_owners[key] for key in (
+            'item.'+item.replace(':', '.'), 'block.'+item.replace(':', '.')) if key in translation_owners)
+        row.update(modified=bool(changed), addons=sorted(changed))
+        if not row['description']:
+            row['description'] = lore_description(definition, translations)
+        for suffix in ('.desc', '.description', '.tooltip'):
+            translated = translations.get('item.'+item.replace(':', '.')+suffix)
+            if translated:
+                row['description'] = str(translated)
+                break
+    return {'key': key, 'sections': output, 'item_icons': icons, 'warnings': warnings, **recipes}
