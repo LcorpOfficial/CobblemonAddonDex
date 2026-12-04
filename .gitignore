@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 *.pyc
+/tests/
 source/cobblemon/
 source/minecraft-assets/
 /data/

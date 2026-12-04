@@ -1,5 +1,7 @@
 """Prepare model files before the web worker starts serving visitors."""
+import gzip
 from pathlib import Path
+import shutil
 from tempfile import NamedTemporaryFile
 
 from pack_media import ModelReference, render_model
@@ -46,6 +48,26 @@ def prebuild_models(dataset, output_dir, *, progress=None):
         if not output.is_file():
             write_model(output, dataset.resources, reference)
             built += 1
+        precompress_model(output)
         if progress and (completed % 25 == 0 or completed == total):
             progress(completed, total, built)
     return built, total
+
+
+def precompress_model(output):
+    """Compress on deployment, using bounded buffers instead of visitor CPU."""
+    compressed = output.with_suffix(output.suffix + '.gz')
+    if compressed.is_file() and compressed.stat().st_mtime_ns >= output.stat().st_mtime_ns:
+        return compressed
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=output.parent, suffix='.tmp', delete=False) as stream:
+            temporary = Path(stream.name)
+            with output.open('rb') as source, gzip.GzipFile(
+                    filename='', mode='wb', fileobj=stream, compresslevel=6, mtime=0) as encoded:
+                shutil.copyfileobj(source, encoded, length=65536)
+        temporary.replace(compressed)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return compressed

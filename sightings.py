@@ -346,9 +346,10 @@ def matches_spawn(spawn, filters):
     return True
 
 
-def build_options(entries, filters):
+def collect_options(entries):
+    """Collect selection-wide choices once without visitor-specific state."""
     index = load_index()
-    options = {key: set(filters.get(key, set())) for key, _ in FIELDS}
+    options = {key: set() for key, _ in FIELDS}
     for key in BOOLEAN_FIELDS:
         options[key].update({"true", "false"})
     options["dimension"].update(index.get("dimension_biomes", {}))
@@ -360,6 +361,13 @@ def build_options(entries, filters):
                 options[key].update(data["fields"][key])
             if spawn.get("habitat_id") and spawn.get("habitat_name"):
                 habitat_labels[spawn["habitat_id"].lower()] = spawn["habitat_name"]
+    return {key: frozenset(values) for key, values in options.items()}, habitat_labels
+
+
+def build_options(entries, filters, *, choices=None):
+    index = load_index()
+    base_options, habitat_labels = choices if choices is not None else collect_options(entries)
+    options = {key: set(base_options[key]) | set(filters.get(key, set())) for key, _ in FIELDS}
     result = []
     for key, title in FIELDS:
         labels = {value: habitat_labels.get(value, label(key, value, index)) if key == "habitat" else label(key, value, index)

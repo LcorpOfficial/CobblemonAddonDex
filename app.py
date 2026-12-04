@@ -50,6 +50,7 @@ ADDON_COOKIE = "cobblemon_addon_dex_selection"
 _CATALOG = None
 _CATALOG_LOCK = threading.RLock()
 _DATASET_ENTRIES = OrderedDict()
+_BROWSE_CHOICES = OrderedDict()
 _PACK_MEDIA_LOCK = threading.Lock()
 _ITEM_ICON_LOCK = threading.Lock()
 
@@ -259,7 +260,7 @@ def pack_model(dataset_key, model_id):
     if output.exists():
         # The file is already tied to this selected dataset and content hash.
         # Avoid paging through every species row for each new browser's models.
-        return send_file(output, mimetype="model/gltf+json", max_age=0)
+        return _send_pack_model(output)
     match = next(((row, prefix) for row in dataset.rows for prefix in ("pack", "pack_shiny")
                   if row.get(f"{prefix}_model_id") == model_id), None)
     if match is None:
@@ -273,7 +274,18 @@ def pack_model(dataset_key, model_id):
                     spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
                 reference = ModelReference(**spec)
                 write_model(output, dataset.resources, reference, renderer=render_model)
-    response = send_file(output, mimetype="model/gltf+json", max_age=0)
+    return _send_pack_model(output)
+
+
+def _send_pack_model(output):
+    compressed = output.with_suffix(output.suffix + '.gz')
+    use_gzip = (request.accept_encodings['gzip'] > 0 and compressed.is_file()
+                and compressed.stat().st_mtime_ns >= output.stat().st_mtime_ns)
+    response = send_file(compressed if use_gzip else output,
+                         download_name=output.name, mimetype='model/gltf+json', max_age=0)
+    if use_gzip:
+        response.headers['Content-Encoding'] = 'gzip'
+    response.vary.add('Accept-Encoding')
     return response
 
 
@@ -4393,6 +4405,45 @@ def _build_filter_options(entries: List[Dict[str, Any]], filters: Dict[str, Any]
     }
 
 
+def _browse_choices(entries):
+    """Keep small shared choices so visits don't scan every learnset/spawn."""
+    if not entries:
+        return _build_filter_options([], {}), sightings.collect_options([])
+    dataset = current_dataset()
+    with _CATALOG_LOCK:
+        if dataset.key not in _BROWSE_CHOICES:
+            while len(_BROWSE_CHOICES) >= SELECTION_CACHE_LIMIT:
+                _BROWSE_CHOICES.popitem(last=False)
+            token = sightings.INDEX_CONTEXT.set(dataset.sightings)
+            try:
+                _BROWSE_CHOICES[dataset.key] = (
+                    _build_filter_options(entries, {}), sightings.collect_options(entries))
+            finally:
+                sightings.INDEX_CONTEXT.reset(token)
+        _BROWSE_CHOICES.move_to_end(dataset.key)
+        return _BROWSE_CHOICES[dataset.key]
+
+
+def _selected_filter_options(choices, filters):
+    normalizers = {
+        'moves': _norm_lookup_id, 'abilities': _norm_lookup_id,
+        'drops': _drop_filter_key, 'items': _drop_filter_key, 'types': _norm_lookup_id,
+        'regions': lambda value: value.strip().lower(),
+    }
+    result = {}
+    for field, options in choices.items():
+        normalize = normalizers.get(field, str)
+        selected = {normalize(value) for value in filters.get(field, []) if normalize(value)}
+        # Copies keep a visitor's selected state out of the shared cache.
+        values = [{**option, 'selected': normalize(option['value']) in selected} for option in options]
+        if field in {'moves', 'abilities', 'items'}:
+            known = {option['value'] for option in options}
+            values.extend({'value': key, 'label': key, 'selected': True} for key in selected - known)
+            values.sort(key=lambda option: option['label'].lower())
+        result[field] = values
+    return result
+
+
 def _browse_url_args(
     query: str,
     selected_scopes: List[str],
@@ -4451,6 +4502,7 @@ def home():
 @app.route("/browse")
 def browse():
     all_entries = load_entries()
+    filter_choices, sighting_choices = _browse_choices(all_entries)
     query = request.args.get("q", "")
     per_page = 24
     try:
@@ -4481,7 +4533,7 @@ def browse():
     paged_entries = entries[start:end]
     _hydrate_entries_media(paged_entries)
 
-    filter_options = _build_filter_options(all_entries, combo_filters)
+    filter_options = _selected_filter_options(filter_choices, combo_filters)
     stat_filters = [
         {
             "key": stat_key,
@@ -4517,7 +4569,7 @@ def browse():
         ],
         has_selected_moves=bool(combo_filters["moves"]),
         stat_filters=stat_filters,
-        sighting_filters=sightings.build_options(all_entries, combo_filters["sightings"]),
+        sighting_filters=sightings.build_options(all_entries, combo_filters["sightings"], choices=sighting_choices),
         sighting_biome_tags=sorted(combo_filters["sightings"].get("biome_tags", [])),
         sighting_ranges=[dict(combo_filters["sightings"][key], key=key, label=label,
                              min_param=f"sighting_{key}_min", max_param=f"sighting_{key}_max")
@@ -4602,6 +4654,9 @@ def preload_site_cache() -> None:
     entries = load_entries()
     if not entries:
         return
+    _browse_choices(entries)
+    for template in ('base.html', 'home.html', 'browse.html', 'entry.html'):
+        app.jinja_env.get_template(template)
     initial_browse_entries = _sort_entries(_base_species_entries(entries), {"key": DEFAULT_SORT_KEY, "dir": DEFAULT_SORT_DIR})[:24]
     _hydrate_entries_media(initial_browse_entries)
     _save_media_cache()
