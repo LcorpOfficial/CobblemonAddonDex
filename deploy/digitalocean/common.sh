@@ -112,7 +112,7 @@ build_data() {
         command=sync
     fi
     # Match service ownership; no network pulls occur in the web process.
-    (cd -- "$APP" && runuser -u "$ACCOUNT" -- env PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u addon_data.py "$command" --prebuild-models)
+    (cd -- "$APP" && runuser -u "$ACCOUNT" -- env PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -u addon_data.py "$command" --prebuild-models --prebuild-dictionary)
 }
 
 start_app() {

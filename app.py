@@ -29,6 +29,7 @@ from addon_data import AddonCatalog, sync_source
 from pack_media import ModelReference, render_model
 from model_cache import write_model
 from item_assets import render_item
+from item_cache import missing_icon, write_icon
 from runtime_config import SELECTION_CACHE_LIMIT, configure_proxy
 from site_config import load_site_config
 
@@ -221,13 +222,15 @@ def dictionary_icon(dataset_key, icon_id):
     if spec is None:
         abort(404)
     output = BASE_DIR / 'data/item-icons' / f'dictionary-{dataset_key}-{icon_id}.png'
+    if output.is_file():
+        return send_file(output, mimetype='image/png', max_age=0)
+    if missing_icon(output).is_file():
+        return send_file(STATIC_IMAGES_DIR / 'fallback.png', mimetype='image/png', max_age=0)
     with _ITEM_ICON_LOCK:
-        if not output.exists():
-            output.parent.mkdir(parents=True, exist_ok=True)
-            temporary = output.with_suffix('.tmp')
-            if not render_item(payload['resources'], catalog.vanilla, spec, temporary):
+        if not output.is_file():
+            if missing_icon(output).is_file() or not write_icon(
+                    output, payload['resources'], catalog.vanilla, spec, renderer=render_item):
                 return send_file(STATIC_IMAGES_DIR / 'fallback.png', mimetype='image/png', max_age=0)
-            temporary.replace(output)
     return send_file(output, mimetype='image/png', max_age=0)
 
 
@@ -296,6 +299,8 @@ def item_icon(dataset_key,icon_id):
     if spec is None:
         abort(404)
     output = BASE_DIR / 'data/item-icons' / f'{dataset_key}-{icon_id}.png'
+    if output.is_file():
+        return send_file(output, mimetype='image/png', max_age=0)
     with _ITEM_ICON_LOCK:
         if not output.exists():
             temporary = output.with_suffix('.tmp')
@@ -677,7 +682,7 @@ def set_cache_headers(response: Response) -> Response:
     if request.endpoint in {"site_logo", "site_manifest"}:
         response.headers["Cache-Control"] = "no-cache"
         return response
-    if request.endpoint == "pack_model" and response.status_code in {200, 304}:
+    if request.endpoint in {"pack_model", "dictionary_icon"} and response.status_code in {200, 304}:
         # Dataset and model hashes identify the bytes. Cache only in this browser;
         # HTML and selection APIs must still reflect the current addon cookie.
         response.headers["Cache-Control"] = "private, max-age=86400, immutable"
@@ -4651,11 +4656,15 @@ def api_search():
 
 
 def preload_site_cache() -> None:
+    catalog = addon_catalog()
+    dictionary = catalog.dictionary()
+    print(f"Preloaded {sum(map(len, dictionary['sections'].values()))} dictionary entries.")
     entries = load_entries()
     if not entries:
         return
     _browse_choices(entries)
-    for template in ('base.html', 'home.html', 'browse.html', 'entry.html'):
+    for template in ('base.html', 'home.html', 'browse.html', 'entry.html',
+                     'dictionary.html', 'dictionary_entry.html', '_dictionary_card.html'):
         app.jinja_env.get_template(template)
     initial_browse_entries = _sort_entries(_base_species_entries(entries), {"key": DEFAULT_SORT_KEY, "dir": DEFAULT_SORT_DIR})[:24]
     _hydrate_entries_media(initial_browse_entries)

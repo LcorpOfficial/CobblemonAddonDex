@@ -266,7 +266,7 @@ class AddonCatalog:
         self.refresh()
 
     def refresh(self):
-        with self.lock, _BUILD_LOCK:
+        with _BUILD_LOCK, self.lock:
             checkout = self.project / "source" / "cobblemon"
             resources = checkout / "common" / "src" / "main" / "resources"
             warnings = []
@@ -328,15 +328,24 @@ class AddonCatalog:
     def dictionary(self, requested=None):
         """Build independently of species compilation, caching each selection."""
         from dictionary_data import build_dictionary
-        with self.lock, _BUILD_LOCK:
+        with self.lock:
             selected = self.selection(requested)
             key = hashlib.sha256((self.dictionary_revision + "|dictionary|" + "|".join(selected)).encode()).hexdigest()
             if key in self.dictionaries:
                 self.dictionaries.move_to_end(key)
                 return self.dictionaries[key]
-            while len(self.dictionaries) >= SELECTION_CACHE_LIMIT:
-                self.dictionaries.popitem(last=False)
-            layers = [self.base] + [a for a in self.addons if a.id in selected]
+        # A cold dictionary can run Node and parse many files. Cached dex and
+        # dictionary requests must not wait for that work under the catalog lock.
+        with _BUILD_LOCK:
+            with self.lock:
+                selected = self.selection(requested)
+                key = hashlib.sha256((self.dictionary_revision + "|dictionary|" + "|".join(selected)).encode()).hexdigest()
+                if key in self.dictionaries:
+                    self.dictionaries.move_to_end(key)
+                    return self.dictionaries[key]
+                while len(self.dictionaries) >= SELECTION_CACHE_LIMIT:
+                    self.dictionaries.popitem(last=False)
+                layers = [self.base] + [a for a in self.addons if a.id in selected]
             cached = self.project / 'data/dictionary' / f'{key}.json'
             payload = None
             if cached.exists():
@@ -351,11 +360,20 @@ class AddonCatalog:
                 temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
                 temporary.replace(cached)
             payload['resources'] = {path: content for layer in layers for path, content in layer.resources.items()}
-            self.dictionaries[key] = payload
+            with self.lock:
+                self.dictionaries[key] = payload
             return payload
 
     def dataset(self, requested=None) -> Dataset:
-        with self.lock, _BUILD_LOCK:
+        with self.lock:
+            selected = self.selection(requested)
+            key = hashlib.sha256((self.revision + "|".join(selected)).encode()).hexdigest()
+            if key in self.combinations:
+                self.combinations.move_to_end(key)
+                return self.combinations[key]
+        # Wait for builds before taking the catalog lock, so a queued cold
+        # selection also leaves existing selections available to other visitors.
+        with _BUILD_LOCK, self.lock:
             selected = self.selection(requested)
             key = hashlib.sha256((self.revision + "|".join(selected)).encode()).hexdigest()
             if key in self.combinations:
@@ -482,6 +500,8 @@ if __name__ == "__main__":
     parser.add_argument("command", choices=["sync", "build"], nargs="?", default="build")
     parser.add_argument("--prebuild-models", action="store_true",
                         help="Generate regular and shiny model files before starting the website")
+    parser.add_argument("--prebuild-dictionary", action="store_true",
+                        help="Prepare dictionary data and item icons before starting the website")
     args = parser.parse_args()
     if args.command == "sync":
         sync_source()
@@ -491,6 +511,16 @@ if __name__ == "__main__":
           f"{len(dataset.rows)} total species/form records.")
     for warning in catalog.warnings:
         print(f"Warning: {warning}")
+    if args.prebuild_dictionary:
+        from item_cache import prebuild_dictionary_icons
+
+        dictionary = catalog.dictionary()
+        print(f"Prepared dictionary: {sum(map(len, dictionary['sections'].values()))} entries.", flush=True)
+
+        def icon_progress(completed, total, built):
+            print(f"Preparing dictionary icons: {completed}/{total} ready ({built} generated).", flush=True)
+
+        prebuild_dictionary_icons(dictionary, catalog.vanilla, BASE_DIR / 'data/item-icons', progress=icon_progress)
     if args.prebuild_models:
         from model_cache import prebuild_models
 
