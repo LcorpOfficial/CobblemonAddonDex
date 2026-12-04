@@ -79,11 +79,43 @@ class ShinyPreviewTests(unittest.TestCase):
                          [row.get('pack_shiny_model_id') for row in first.rows])
         self.assertTrue(any(row.get('pack_shiny_model_id') for row in rows))
 
+    def test_model_cache_is_private_supports_revalidation_and_bypasses_generation_lock(self):
+        html = self.fixture.client.get('/dex/bulbasaur?form=ocean').get_data(as_text=True)
+        url = re.search(r'data-regular-model-url="([^"]+)"', html).group(1)
+        response = self.fixture.client.get(url)
+        self.addCleanup(response.close)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'private, max-age=86400, immutable')
+        etag = response.headers['ETag']
+        with patch.object(dex, '_PACK_MEDIA_LOCK') as lock, patch.object(
+                dex, 'render_model', side_effect=AssertionError('cached model must not regenerate')):
+            lock.__enter__.side_effect = AssertionError('cached file must not wait for model generation')
+            cached = self.fixture.client.get(url, headers={'If-None-Match': etag})
+        self.addCleanup(cached.close)
+        self.assertEqual(cached.status_code, 304)
+        self.assertEqual(cached.headers['Cache-Control'], response.headers['Cache-Control'])
+
+    def test_grid_models_are_deferred_but_entry_models_have_direct_sources(self):
+        for url in ('/', '/browse'):
+            html = self.fixture.client.get(url).get_data(as_text=True)
+            models = re.findall(r'<model-viewer\b[\s\S]*?>', html)
+            self.assertTrue(models, url)
+            for model in models:
+                self.assertIn('data-model-src=', model)
+                self.assertNotRegex(model, r'\ssrc=')
+                self.assertIn('loading="eager"', model)
+        html = self.fixture.client.get('/dex/bulbasaur').get_data(as_text=True)
+        model = re.search(r'<model-viewer\b[\s\S]*?>', html).group(0)
+        self.assertRegex(model, r'\ssrc=')
+        self.assertNotIn('data-model-src=', model)
+
     def test_shiny_urls_respect_enabled_addons(self):
         html = self.fixture.client.get('/dex/bulbasaur?form=ocean').get_data(as_text=True)
         old_url = re.search(r'data-shiny-model-url="([^"]+)"', html).group(1)
         self.fixture.client.put('/api/addons', json={'enabled': []})
-        self.assertEqual(self.fixture.client.get(old_url).status_code, 404)
+        stale = self.fixture.client.get(old_url)
+        self.assertEqual(stale.status_code, 404)
+        self.assertIn('no-store', stale.headers['Cache-Control'])
         html = self.fixture.client.get('/dex/bulbasaur').get_data(as_text=True)
         base_url = re.search(r'data-shiny-model-url="([^"]+)"', html).group(1)
         model = self.fixture.client.get(base_url)

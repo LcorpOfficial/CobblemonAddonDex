@@ -315,10 +315,10 @@
             {% if entry.model_url %}
               <model-viewer
                 class="pokemon-model-viewer is-card"
-                src="{{ entry.model_url }}"
+                data-model-src="{{ entry.model_url }}"
                 poster="{{ entry.image_url }}"
                 camera-orbit="200deg 85deg 130%"
-                loading="lazy"
+                loading="eager"
                 reveal="auto"
                 data-model-play="paused"
                 data-model-aim="idle"

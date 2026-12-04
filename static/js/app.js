@@ -336,13 +336,95 @@ function setupShinyToggles() {
   });
 }
 
+function setupGridModelPreviews(viewers) {
+  if (!viewers.length) return;
+  const queue = new Set();
+  const active = new Set();
+  const completed = new Set();
+  let observer;
+
+  const pump = () => {
+    for (const viewer of queue) {
+      if (active.size >= 2) break;
+      queue.delete(viewer);
+      if (!viewer.isConnected || completed.has(viewer)) continue;
+      active.add(viewer);
+      viewer.setAttribute("src", viewer.dataset.modelSrc);
+    }
+  };
+
+  const finish = (viewer) => {
+    active.delete(viewer);
+    completed.add(viewer);
+    observer?.unobserve(viewer);
+    pump();
+  };
+
+  viewers.forEach((viewer) => {
+    viewer.addEventListener("model-preview-ready", async () => {
+      if (!active.has(viewer)) return;
+      try {
+        // Let the posed, paused frame render before copying it. Removing the
+        // viewer releases its scene instead of retaining every grid's 3D data.
+        await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        if (viewer.isConnected) {
+          const image = document.createElement("img");
+          image.src = viewer.toDataURL("image/png");
+          image.alt = viewer.getAttribute("alt") || "";
+          image.width = viewer.clientWidth;
+          image.height = viewer.clientHeight;
+          image.loading = "lazy";
+          image.decoding = "async";
+          image.dataset.modelPreview = viewer.dataset.modelSrc;
+          viewer.replaceWith(image);
+        }
+      } catch {
+        fallbackModelViewerToPoster(viewer);
+      } finally {
+        finish(viewer);
+      }
+    }, { once: true });
+    viewer.addEventListener("error", () => {
+      if (!active.has(viewer)) return;
+      fallbackModelViewerToPoster(viewer);
+      finish(viewer);
+    }, { once: true });
+  });
+
+  if ("IntersectionObserver" in window) {
+    observer = new window.IntersectionObserver((entries) => {
+      entries.forEach(({ target, isIntersecting }) => {
+        if (completed.has(target) || active.has(target)) return;
+        if (isIntersecting) queue.add(target);
+        else queue.delete(target);
+      });
+      pump();
+    }, { rootMargin: "0px", threshold: 0.01 });
+    viewers.forEach((viewer) => observer.observe(viewer));
+  } else {
+    // Older browsers still get bounded, viewport-only loading.
+    const updateVisible = () => {
+      viewers.forEach((viewer) => {
+        if (completed.has(viewer) || active.has(viewer)) return;
+        const bounds = viewer.getBoundingClientRect();
+        if (bounds.bottom > 0 && bounds.top < window.innerHeight) queue.add(viewer);
+        else queue.delete(viewer);
+      });
+      pump();
+    };
+    window.addEventListener("scroll", updateVisible, { passive: true });
+    window.addEventListener("resize", updateVisible);
+    updateVisible();
+  }
+}
+
 function setupModelViewers() {
   const viewers = Array.from(document.querySelectorAll("model-viewer[data-model-play]"));
   if (!viewers.length) return;
   viewers.forEach((viewer) => primeViewerIdleControls(viewer));
 
   const configureViewer = (viewer) => {
-    const applyAnimation = () => {
+    const applyAnimation = async () => {
       configureModelMaterials(viewer);
       const availableAnimations = Array.isArray(viewer.availableAnimations)
         ? viewer.availableAnimations.map((name) => String(name)).filter(Boolean)
@@ -354,7 +436,10 @@ function setupModelViewers() {
       }
       const mode = (viewer.dataset.modelPlay || "play").toLowerCase();
       setupViewerIdleControls(viewer, idleAnimations, mode);
-      applyModelPlayback(viewer, mode);
+      await applyModelPlayback(viewer, mode);
+      if (viewer.dataset.modelSrc && viewer.isConnected) {
+        viewer.dispatchEvent(new Event("model-preview-ready"));
+      }
     };
 
     viewer.addEventListener("load", applyAnimation);
@@ -382,6 +467,11 @@ function setupModelViewers() {
   customElements.whenDefined("model-viewer").then(() => {
     window.clearTimeout(fallbackTimer);
     viewers.forEach((viewer) => configureViewer(viewer));
+    const gridViewers = viewers.filter((viewer) => viewer.dataset.modelSrc && viewer.isConnected);
+    if (gridViewers.length) {
+      customElements.get("model-viewer").modelCacheSize = 2;
+      setupGridModelPreviews(gridViewers);
+    }
   });
 }
 

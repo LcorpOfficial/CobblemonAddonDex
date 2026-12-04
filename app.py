@@ -258,19 +258,19 @@ def pack_model(dataset_key, model_id):
         abort(404)
     row, prefix = match
     output = BASE_DIR / "data/models" / f"{dataset.key}-{model_id}.gltf"
-    with _PACK_MEDIA_LOCK:
-        if not output.exists():
-            spec = row.get(f"{prefix}_model_spec")
-            if spec is None:
-                spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
-            reference = ModelReference(**spec)
-            content = render_model(dataset.resources, reference)
-            output.parent.mkdir(parents=True, exist_ok=True)
-            temporary = output.with_suffix(".tmp")
-            temporary.write_bytes(content)
-            temporary.replace(output)
+    if not output.exists():
+        with _PACK_MEDIA_LOCK:
+            if not output.exists():
+                spec = row.get(f"{prefix}_model_spec")
+                if spec is None:
+                    spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
+                reference = ModelReference(**spec)
+                content = render_model(dataset.resources, reference)
+                output.parent.mkdir(parents=True, exist_ok=True)
+                temporary = output.with_suffix(".tmp")
+                temporary.write_bytes(content)
+                temporary.replace(output)
     response = send_file(output, mimetype="model/gltf+json", max_age=0)
-    response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
@@ -661,6 +661,11 @@ def set_cache_headers(response: Response) -> Response:
         return response
     if request.endpoint in {"site_logo", "site_manifest"}:
         response.headers["Cache-Control"] = "no-cache"
+        return response
+    if request.endpoint == "pack_model" and response.status_code in {200, 304}:
+        # Dataset and model hashes identify the bytes. Cache only in this browser;
+        # HTML and selection APIs must still reflect the current addon cookie.
+        response.headers["Cache-Control"] = "private, max-age=86400, immutable"
         return response
     if request.path.startswith("/static/"):
         if request.args.get("v"):
