@@ -275,7 +275,65 @@ function fallbackModelViewerToPoster(modelEl) {
   img.alt = modelEl.getAttribute("alt") || "";
   img.loading = "lazy";
   img.decoding = "async";
+  const shinyToggle = modelEl.closest(".entry-visual-panel")?.querySelector("[data-shiny-toggle]");
+  if (shinyToggle) {
+    shinyToggle.disabled = true;
+    shinyToggle.title = "Shiny preview requires the 3D viewer";
+  }
   modelEl.replaceWith(img);
+}
+
+function setupShinyToggles() {
+  document.querySelectorAll("[data-shiny-toggle]").forEach((button) => {
+    const panel = button.closest(".entry-visual-panel");
+    const viewer = panel?.querySelector("model-viewer");
+    if (!viewer || !viewer.dataset.shinyModelUrl || button.disabled) return;
+    const status = panel.querySelector("[data-shiny-status]");
+    let active = false;
+    let pending = null;
+    let restoring = false;
+
+    const showModel = (shiny) => {
+      pending = shiny;
+      button.disabled = true;
+      viewer._poseFrameRevision = (viewer._poseFrameRevision || 0) + 1;
+      viewer.setAttribute("aria-busy", "true");
+      primeViewerIdleControls(viewer);
+      viewer.setAttribute("src", shiny ? viewer.dataset.shinyModelUrl : viewer.dataset.regularModelUrl);
+    };
+
+    button.addEventListener("click", () => {
+      if (pending !== null) return;
+      restoring = false;
+      if (status) status.textContent = "Loading preview…";
+      showModel(!active);
+    });
+
+    viewer.addEventListener("load", () => {
+      if (pending === null) return;
+      active = pending;
+      pending = null;
+      button.disabled = false;
+      button.setAttribute("aria-pressed", String(active));
+      button.title = active ? "Show regular appearance" : "Show shiny appearance";
+      viewer.removeAttribute("aria-busy");
+      if (status) status.textContent = restoring ? "Could not change the preview. Previous appearance restored."
+        : active ? "Shiny appearance." : "Regular appearance.";
+    });
+
+    viewer.addEventListener("error", () => {
+      if (pending === null) return;
+      if (restoring) {
+        pending = null;
+        viewer.removeAttribute("aria-busy");
+        hideViewerIdleControls(viewer);
+        if (status) status.textContent = "The model preview could not be loaded. Reload the page to try again.";
+        return;
+      }
+      restoring = true;
+      showModel(active);
+    });
+  });
 }
 
 function setupModelViewers() {
@@ -299,11 +357,8 @@ function setupModelViewers() {
       applyModelPlayback(viewer, mode);
     };
 
-    if (viewer.loaded) {
-      applyAnimation();
-      return;
-    }
-    viewer.addEventListener("load", applyAnimation, { once: true });
+    viewer.addEventListener("load", applyAnimation);
+    if (viewer.loaded) applyAnimation();
   };
 
   if (!(window.customElements && typeof customElements.whenDefined === "function")) {
@@ -736,5 +791,6 @@ if (copyLinkButton) {
 window.addEventListener("resize", refreshScrollFades);
 window.addEventListener("load", refreshScrollFades);
 refreshScrollFades();
+setupShinyToggles();
 setupModelViewers();
 setupSpawnMasonry();

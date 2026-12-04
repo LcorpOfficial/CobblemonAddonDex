@@ -122,7 +122,7 @@ class PackMedia:
                 result.append(path)
         return tuple(result)
 
-    def resolve(self, row) -> ModelReference | None:
+    def resolve(self, row, *, shiny=False) -> ModelReference | None:
         species = str(row.get("species_id", ""))
         payloads = json.loads(row.get("raw_form_payloads_json", "[]") or "[]")
         aspects = {str(a).lower() for payload in payloads for a in payload.get("aspects", [])}
@@ -130,6 +130,8 @@ class PackMedia:
             aspects.update(str(a).lower() for a in payload.get("aspects", []))
         if not aspects and str(row.get("form_name", "Base")).lower() != "base":
             aspects.add(str(row["form_name"]).lower().replace(" ", "_"))
+        if shiny:
+            aspects.add("shiny")
         model, texture, poser = "", "", ""
         layers = {}
         # Match Cobblemon's ordered variation fallthrough: each property's last

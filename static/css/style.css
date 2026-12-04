@@ -1045,6 +1045,57 @@ body.entry-page::after {
 
 .entry-type-stack .type-list {
   margin-bottom: 0;
+  align-items: center;
+}
+
+.shiny-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: rgba(8, 14, 24, 0.45);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shiny-toggle:hover:not(:disabled),
+.shiny-toggle[aria-pressed="true"] {
+  border-color: #f1ce63;
+  background: rgba(241, 206, 99, 0.18);
+}
+
+.shiny-toggle:focus-visible {
+  outline: 2px solid #f1ce63;
+  outline-offset: 3px;
+}
+
+.shiny-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.shiny-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .entry-type-stack .type-name {
+    min-width: 0;
+    padding-inline: 0.55rem;
+  }
 }
 
 .ride-style-list {

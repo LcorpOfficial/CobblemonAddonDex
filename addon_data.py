@@ -448,6 +448,10 @@ class AddonCatalog:
                             row["pack_texture"] = reference.texture
                             row["pack_model_spec"] = reference.spec()
                             row["pack_model_id"] = hashlib.sha256(json.dumps(reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
+                        shiny_reference = media.resolve(row, shiny=True)
+                        if shiny_reference and shiny_reference != reference:
+                            row["pack_shiny_model_spec"] = shiny_reference.spec()
+                            row["pack_shiny_model_id"] = hashlib.sha256(json.dumps(shiny_reference.spec(), sort_keys=True).encode()).hexdigest()[:24]
                         for field_name in list(row):
                             if field_name.startswith("_") or field_name.startswith("raw_"):
                                 row.pop(field_name)

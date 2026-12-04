@@ -82,6 +82,10 @@
                 <span class="type-name">{{ entry.type_2_meta.name }}</span>
               </span>
             {% endif %}
+            <button type="button" class="shiny-toggle" data-shiny-toggle
+              aria-label="Shiny appearance" aria-pressed="false"
+              title="{{ 'Show shiny appearance' if entry.shiny_model_url and entry.model_url else 'No shiny preview available for this form' }}"
+              {% if not entry.shiny_model_url or not entry.model_url %}disabled{% endif %}><span aria-hidden="true">✨</span></button>
           </div>
           {% if entry.ride_styles %}
             <div class="ride-style-list">
@@ -120,6 +124,8 @@
             data-model-play="play"
             data-model-aim="idle"
             data-model-controls="entry-idle-controls"
+            data-regular-model-url="{{ entry.model_url }}"
+            data-shiny-model-url="{{ entry.shiny_model_url or '' }}"
             alt="{{ entry.species_display_name }} {{ entry.form_name }} model"
           ></model-viewer>
         {% elif entry.image_url %}
@@ -129,6 +135,7 @@
         {% endif %}
       </div>
 
+      <span class="shiny-status" data-shiny-status role="status" aria-live="polite"></span>
       <dl class="entry-measurements" aria-label="Size and weight">
         <div><dt>Height</dt><dd>{{ entry.height_display }}</dd></div>
         <div><dt>Weight</dt><dd>{{ entry.weight_display }}</dd></div>

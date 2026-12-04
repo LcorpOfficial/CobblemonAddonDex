@@ -6,6 +6,8 @@ evolutions, spawn information and model previews.
 ## Using the dex
 
 - Open **Browse** to search and filter Pokémon.
+- On an entry page, use **✨** beside the types to toggle its shiny preview.
+  The button is available when the selected form has a matching shiny resolver and assets.
 - Open **Dictionary** for held items, abilities and moves. Toggle **Include base
   Cobblemon** to switch between addon changes and the full dictionary.
 - Use **Addons**, next to Dictionary, to choose which installed addons

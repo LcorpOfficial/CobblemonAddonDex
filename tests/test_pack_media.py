@@ -60,6 +60,54 @@ class PackMediaTests(unittest.TestCase):
     def test_missing_texture_returns_no_preview(self):
         self.assertIsNone(PackMedia({}).resolve({'species_id': 'missing'}))
 
+    def test_shiny_resolver_keeps_form_aspects_and_inherits_geometry_and_layers(self):
+        resources = {
+            'assets/cobblemon/bedrock/pokemon/models/test.geo.json':
+                json.dumps({'minecraft:geometry': [self.geometry]}).encode(),
+            'assets/cobblemon/bedrock/pokemon/resolvers/test.json': json.dumps({
+                'species': 'cobblemon:test', 'variations': [
+                    {'aspects': [], 'model': 'cobblemon:test.geo', 'texture': 'cobblemon:textures/base.png',
+                     'layers': [{'name': 'glow', 'texture': 'cobblemon:textures/glow.png', 'emissive': True}]},
+                    {'aspects': ['shiny'], 'texture': 'cobblemon:textures/base_shiny.png'},
+                    {'aspects': ['ocean'], 'texture': 'cobblemon:textures/ocean.png'},
+                    {'aspects': ['ocean', 'shiny'], 'texture': 'cobblemon:textures/ocean_shiny.png',
+                     'layers': [{'name': 'glow', 'texture': 'cobblemon:textures/shiny_glow.png', 'emissive': True}]},
+                ]}).encode(),
+        }
+        for name in ('base', 'base_shiny', 'ocean', 'ocean_shiny', 'glow', 'shiny_glow'):
+            resources[f'assets/cobblemon/textures/{name}.png'] = self.texture
+        media = PackMedia(resources)
+        row = {'species_id': 'test', 'form_name': 'Ocean',
+               'raw_form_payloads_json': '[{"aspects":["ocean"]}]'}
+        normal = media.resolve(row)
+        shiny = media.resolve(row, shiny=True)
+        self.assertEqual(normal.texture, 'assets/cobblemon/textures/ocean.png')
+        self.assertEqual(shiny.texture, 'assets/cobblemon/textures/ocean_shiny.png')
+        self.assertEqual(normal.geometry, shiny.geometry)
+        self.assertEqual(shiny.layers[0]['frames'], ['assets/cobblemon/textures/shiny_glow.png'])
+        self.assertTrue(shiny.layers[0]['emissive'])
+        self.assertEqual(media.resolve(row), normal)
+        self.assertEqual(media.resolve({'species_id': 'test'}, shiny=True).texture,
+                         'assets/cobblemon/textures/base_shiny.png')
+
+    def test_shiny_can_match_a_resolver_condition_instead_of_an_aspect_list(self):
+        resources = {
+            'assets/cobblemon/bedrock/pokemon/models/test.geo.json':
+                json.dumps({'minecraft:geometry': [self.geometry]}).encode(),
+            'assets/cobblemon/bedrock/pokemon/resolvers/test.json': json.dumps({
+                'species': 'cobblemon:test', 'variations': [
+                    {'aspects': [], 'model': 'cobblemon:test.geo', 'texture': 'cobblemon:textures/base.png'},
+                    {'condition': "q.has_aspect('shiny')", 'texture': 'cobblemon:textures/shiny.png'},
+                ]}).encode(),
+            'assets/cobblemon/textures/base.png': self.texture,
+            'assets/cobblemon/textures/shiny.png': self.texture,
+        }
+        media = PackMedia(resources)
+        self.assertEqual(media.resolve({'species_id': 'test'}, shiny=True).texture,
+                         'assets/cobblemon/textures/shiny.png')
+        self.assertEqual(media.resolve({'species_id': 'test'}).texture,
+                         'assets/cobblemon/textures/base.png')
+
     def exported_vertices(self, cube):
         geometry = {'description': {'texture_width': 64, 'texture_height': 64},
                     'bones': [{'name': 'root', 'cubes': [cube]}]}

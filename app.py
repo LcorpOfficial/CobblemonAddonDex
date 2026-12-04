@@ -252,13 +252,18 @@ def pack_model(dataset_key, model_id):
     dataset = current_dataset()
     if dataset_key != dataset.key:
         abort(404)
-    row = next((row for row in dataset.rows if row.get("pack_model_id") == model_id), None)
-    if row is None:
+    match = next(((row, prefix) for row in dataset.rows for prefix in ("pack", "pack_shiny")
+                  if row.get(f"{prefix}_model_id") == model_id), None)
+    if match is None:
         abort(404)
+    row, prefix = match
     output = BASE_DIR / "data/models" / f"{dataset.key}-{model_id}.gltf"
     with _PACK_MEDIA_LOCK:
         if not output.exists():
-            reference = ModelReference(**row.get('pack_model_spec', {'geometry':row['pack_geometry'], 'texture':row['pack_texture']}))
+            spec = row.get(f"{prefix}_model_spec")
+            if spec is None:
+                spec = {'geometry': row['pack_geometry'], 'texture': row['pack_texture']}
+            reference = ModelReference(**spec)
             content = render_model(dataset.resources, reference)
             output.parent.mkdir(parents=True, exist_ok=True)
             temporary = output.with_suffix(".tmp")
@@ -3838,6 +3843,8 @@ def load_entries(include_base: bool = False) -> List[Dict[str, Any]]:
                 for row, entry in zip(dataset.rows, entries):
                     if row.get("pack_model_id"):
                         entry["pack_model_url"] = f"/pack-models/{dataset.key}/{row['pack_model_id']}.gltf"
+                    if row.get("pack_shiny_model_id"):
+                        entry["shiny_model_url"] = f"/pack-models/{dataset.key}/{row['pack_shiny_model_id']}.gltf"
                 _disambiguate_route_slugs(entries)
                 _inherit_missing_from_base(entries)
                 _attach_spawn_member_links(entries)
