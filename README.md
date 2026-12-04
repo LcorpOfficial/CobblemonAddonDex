@@ -87,6 +87,7 @@ and undo those app edits before using automatic updates.
 
 For an **Ubuntu 24.04 LTS Droplet**, follow the
 [DigitalOcean setup instructions](deploy/digitalocean/README.md).
+A domain is optional; you can start with HTTP on the Droplet's public IP address.
 
 ## License
 

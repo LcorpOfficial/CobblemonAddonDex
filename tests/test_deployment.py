@@ -68,6 +68,29 @@ class DeploymentTests(unittest.TestCase):
             with self.subTest(domain=domain), self.assertRaises(ValueError):
                 render(domain)
 
+    def test_ip_setup_uses_explicit_http_and_keeps_app_on_loopback(self):
+        render = load_module('render_caddy', 'deploy/digitalocean/render_caddy.py').render
+        self.assertEqual(render(ip='203.0.113.10'),
+                         'http://203.0.113.10 {\n'
+                         '    encode zstd gzip\n'
+                         '    reverse_proxy 127.0.0.1:5001\n'
+                         '}\n')
+
+    def test_ip_rendering_rejects_urls_ports_and_config_injection(self):
+        render = load_module('render_caddy', 'deploy/digitalocean/render_caddy.py').render
+        for address in ('', 'dex.example.com', 'http://203.0.113.10', '203.0.113.10:80',
+                        '999.0.0.1', '203.0.113.010', '::1',
+                        '203.0.113.10\n}\n:80 {'):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                render(ip=address)
+
+    def test_setup_requires_exactly_one_address_mode(self):
+        render = load_module('render_caddy', 'deploy/digitalocean/render_caddy.py').render
+        with self.assertRaises(ValueError):
+            render()
+        with self.assertRaises(ValueError):
+            render('dex.example.com', ip='203.0.113.10')
+
     def test_release_excludes_runtime_and_normalizes_shell_newlines(self):
         package = load_module('release_package', 'deploy/package.py').package
         with tempfile.TemporaryDirectory() as temporary:

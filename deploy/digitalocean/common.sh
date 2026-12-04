@@ -13,18 +13,20 @@ SOURCE_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 ADDONS_FROM=
 SYNC_SOURCE=0
 DOMAIN=
+IP_ADDRESS=
 
 die() { printf '%s\n' "Error: $*" >&2; exit 1; }
 
 parse_args() {
     while (( $# )); do
         case "$1" in
-            --source-dir|--addons-from|--domain)
+            --source-dir|--addons-from|--domain|--ip)
                 (( $# >= 2 )) || die "$1 requires a value"
                 case "$1" in
                     --source-dir) SOURCE_DIR="$2" ;;
                     --addons-from) ADDONS_FROM="$2" ;;
                     --domain) DOMAIN="$2" ;;
+                    --ip) IP_ADDRESS="$2" ;;
                 esac
                 shift 2 ;;
             --sync-source) SYNC_SOURCE=1; shift ;;

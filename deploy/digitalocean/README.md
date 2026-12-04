@@ -1,8 +1,8 @@
 # Run on DigitalOcean
 
 Use an **Ubuntu 24.04 LTS Droplet** with SSH access and sudo privileges.
-Point your domain at the Droplet and allow inbound TCP **80 and 443** in any
-cloud or Ubuntu firewall. Keep SSH access allowed too.
+A domain is optional. Allow inbound TCP **80** in any cloud or Ubuntu firewall;
+also allow **443** if using a domain with HTTPS. Keep SSH access allowed too.
 
 ## Install
 
@@ -17,6 +17,17 @@ cd CobblemonAddonDex
 
 Place your addon folders, ZIPs or JARs in `addons/`, then run:
 
+**Without a domain:** use the Droplet's public IPv4 address.
+
+```bash
+sudo bash deploy/digitalocean/setup.sh \
+  --ip YOUR_DROPLET_IP --addons-from "$PWD/addons"
+```
+
+Open **http://YOUR_DROPLET_IP** when setup finishes. This serves the site over HTTP.
+
+**With a domain:** point its DNS at the Droplet, then run:
+
 ```bash
 sudo bash deploy/digitalocean/setup.sh \
   --domain dex.example.com --addons-from "$PWD/addons"
@@ -24,7 +35,8 @@ sudo bash deploy/digitalocean/setup.sh \
 
 Replace `dex.example.com` with your domain. Setup installs dependencies, downloads
 assets and starts the site with automatic HTTPS. The first run takes several
-minutes. Open **https://dex.example.com** when it finishes.
+minutes. Open **https://dex.example.com** when it finishes. To switch from an IP
+to a domain later, run this same `--domain` command; it preserves addons and branding.
 
 ## Customize
 
