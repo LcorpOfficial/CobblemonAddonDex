@@ -44,6 +44,19 @@ def render_model(resources, reference):
     return convert_geometry(geometry, resources[reference.texture], animations=animations, poser=poser, layers=layers)
 
 
+def _scrolling_settings(value):
+    if not isinstance(value, dict):
+        return None
+    speeds = {}
+    for key in ('speedU', 'speedV'):
+        try:
+            speed = float(value.get(key, 0))
+        except (TypeError, ValueError, OverflowError):
+            speed = 0
+        speeds[key] = speed if math.isfinite(speed) else 0
+    return speeds if any(speeds.values()) else None
+
+
 class PackMedia:
     def __init__(self, resources):
         self.resources = resources
@@ -181,9 +194,13 @@ class PackMedia:
                     resolved_layers.append({'name': layer.get('name', 'layer'), 'frames': paths,
                         'fps': max(.1, float(tex.get('fps', 10))) if isinstance(tex, dict) else 1,
                         'loop': tex.get('loop', True) if isinstance(tex, dict) else True,
+                        'interpolation': bool(tex.get('interpolation', False)) if isinstance(tex, dict) else False,
                         'tint':layer.get('tint',[1,1,1,1]),
                         'emissive': bool(layer.get('emissive')), 'translucent': bool(layer.get('translucent')),
                         'translucent_cull':bool(layer.get('translucent_cull'))})
+                    scrolling = _scrolling_settings(layer.get('scrolling'))
+                    if scrolling:
+                        resolved_layers[-1]['scrolling'] = scrolling
             return ModelReference(geometry, texture_path, poser_path, sources, tuple(resolved_layers))
         return None
 
@@ -259,11 +276,17 @@ def convert_geometry(geometry, texture: bytes, *, animations=None, poser=None, l
         # Cobblemon's emissive pass uses CULL even when it blends the layer.
         # The standard non-emissive translucent pass can draw both sides.
         double_sided = bool(translucent and not layer.get('emissive') and not layer.get('translucent_cull'))
-        for frame in layer['images']:
+        scrolling = _scrolling_settings(layer.get('scrolling'))
+        sampler = 0
+        if scrolling:
+            sampler = len(document['samplers'])
+            document['samplers'].append({'magFilter': 9728, 'minFilter': 9728,
+                                         'wrapS': 10497, 'wrapT': 10497})
+        for frame_number, frame in enumerate(layer['images']):
             image_index = len(document['images'])
             document['images'].append({'uri':'data:image/png;base64,' + base64.b64encode(frame).decode()})
             texture_index = len(document['textures'])
-            document['textures'].append({'source':image_index,'sampler':0})
+            document['textures'].append({'source':image_index,'sampler':sampler})
             material = {'name':layer['name'], 'pbrMetallicRoughness':{
                 'baseColorTexture':{'index':texture_index},'metallicFactor':0,'roughnessFactor':1},
                 'alphaMode':'BLEND' if translucent else 'MASK', 'alphaCutoff':.1,
@@ -272,6 +295,12 @@ def convert_geometry(geometry, texture: bytes, *, animations=None, poser=None, l
                 # The viewer restores depth writes for Cobblemon's culled blend
                 # pass and discards clear texels before they can write depth.
                 material['extras'] = {'cobblemonBlendDepthCutoff': .1}
+            if layer.get('interpolation') and len(frame_nodes) > 1:
+                material.setdefault('extras', {})['cobblemonTextureAnimation'] = {
+                    'group': len(layer_materials), 'frame': frame_number, 'count': len(frame_nodes),
+                    'fps': layer['fps'], 'loop': layer.get('loop', True)}
+            if scrolling:
+                material.setdefault('extras', {})['cobblemonTextureScroll'] = scrolling
             tint = layer.get('tint',[1,1,1,1])
             if isinstance(tint,list) and len(tint)==4:
                 material['pbrMetallicRoughness']['baseColorFactor'] = tint
@@ -283,7 +312,7 @@ def convert_geometry(geometry, texture: bytes, *, animations=None, poser=None, l
             materials.append(len(document['materials']))
             document['materials'].append(material)
         layer_materials.append((materials, frame_nodes))
-        if len(frame_nodes) > 1:
+        if len(frame_nodes) > 1 or scrolling:
             animated_layers.append({'frames':frame_nodes,'fps':layer['fps'],'loop':layer.get('loop',True)})
     bone_index = {bone['name']: i for i, bone in enumerate(bones)}
     width = geometry.get('description', {}).get('texture_width', 64)

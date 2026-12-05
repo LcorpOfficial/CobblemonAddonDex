@@ -120,6 +120,134 @@ function getModelViewerScene(viewer) {
   return sceneKey ? viewer[sceneKey] : null;
 }
 
+function configureTextureInterpolation(viewer) {
+  const groups = new Map();
+  getModelViewerScene(viewer)?.traverse((object) => {
+    if (!object.isMesh) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      const animation = material?.userData?.cobblemonTextureAnimation;
+      if (!animation || !material.map) continue;
+      if (!groups.has(animation.group)) groups.set(animation.group, new Map());
+      groups.get(animation.group).set(animation.frame, material);
+    }
+  });
+  for (const frames of groups.values()) {
+    for (const material of frames.values()) {
+      const animation = material.userData.cobblemonTextureAnimation;
+      const nextIndex = animation.loop
+        ? (animation.frame + 1) % animation.count
+        : Math.min(animation.frame + 1, animation.count - 1);
+      const next = frames.get(nextIndex);
+      if (!next || !Number.isFinite(animation.fps) || animation.fps <= 0) continue;
+      if (material._cobblemonInterpolation) {
+        material._cobblemonInterpolation.viewer = viewer;
+        material._cobblemonInterpolation.next.value = next.map;
+        continue;
+      }
+      const state = { viewer, blend: { value: 0 }, next: { value: next.map } };
+      material._cobblemonInterpolation = state;
+      const previousCompile = material.onBeforeCompile;
+      const previousRender = material.onBeforeRender;
+      const previousCacheKey = material.customProgramCacheKey;
+      material.customProgramCacheKey = function () {
+        return previousCacheKey.call(this) + '|cobblemon-texture-interpolation-v1';
+      };
+      material.onBeforeCompile = function (shader, renderer) {
+        previousCompile.call(this, shader, renderer);
+        shader.uniforms.cobblemonNextFrame = state.next;
+        shader.uniforms.cobblemonFrameBlend = state.blend;
+        shader.fragmentShader = `
+          uniform sampler2D cobblemonNextFrame;
+          uniform float cobblemonFrameBlend;
+          vec3 cobblemonToSRGB(vec3 color) {
+            return mix(12.92 * color, 1.055 * pow(max(color, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
+                       step(vec3(0.0031308), color));
+          }
+          vec3 cobblemonToLinear(vec3 color) {
+            return mix(color / 12.92, pow((color + 0.055) / 1.055, vec3(2.4)),
+                       step(vec3(0.04045), color));
+          }
+          vec4 cobblemonBlendFrames(vec4 current, vec4 next) {
+            // Preserve edge colors when a texel fades to/from transparency.
+            if (current.a == 0.0) current.rgb = next.rgb;
+            if (next.a == 0.0) next.rgb = current.rgb;
+            vec3 color = mix(cobblemonToSRGB(current.rgb), cobblemonToSRGB(next.rgb), cobblemonFrameBlend);
+            return vec4(cobblemonToLinear(color), mix(current.a, next.a, cobblemonFrameBlend));
+          }
+        ` + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+          #ifdef USE_MAP
+            diffuseColor *= cobblemonBlendFrames(texture2D(map, vMapUv), texture2D(cobblemonNextFrame, vMapUv));
+          #endif
+        `).replace('#include <emissivemap_fragment>', `
+          #ifdef USE_EMISSIVEMAP
+            totalEmissiveRadiance *= cobblemonBlendFrames(texture2D(emissiveMap, vEmissiveMapUv),
+              texture2D(cobblemonNextFrame, vEmissiveMapUv)).rgb;
+          #endif
+        `);
+      };
+      material.onBeforeRender = function (...args) {
+        const position = Math.max(0, Number(state.viewer.currentTime) || 0) * animation.fps;
+        state.blend.value = !animation.loop && position >= animation.count - 1
+          ? 0 : position - Math.floor(position);
+        previousRender.apply(this, args);
+      };
+      material.needsUpdate = true;
+    }
+  }
+}
+
+function getModelTextureTime(viewer) {
+  // Mixer time advances across body-animation loops; action time wraps each loop.
+  const time = getModelViewerScene(viewer)?.mixers?.[0]?.time;
+  return Math.max(0, Number.isFinite(time) ? time : Number(viewer.currentTime) || 0);
+}
+
+function configureTextureScrolling(viewer) {
+  const configured = new Set();
+  getModelViewerScene(viewer)?.traverse((object) => {
+    if (!object.isMesh) return;
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      const scrolling = material?.userData?.cobblemonTextureScroll;
+      if (!scrolling || !material.map || configured.has(material)) continue;
+      configured.add(material);
+      if (material._cobblemonScroll) {
+        material._cobblemonScroll.viewer = viewer;
+        continue;
+      }
+      const state = { viewer, offset: { value: [0, 0] } };
+      material._cobblemonScroll = state;
+      const previousCompile = material.onBeforeCompile;
+      const previousRender = material.onBeforeRender;
+      const previousCacheKey = material.customProgramCacheKey;
+      material.customProgramCacheKey = function () {
+        return previousCacheKey.call(this) + '|cobblemon-texture-scroll-v1';
+      };
+      material.onBeforeCompile = function (shader, renderer) {
+        previousCompile.call(this, shader, renderer);
+        shader.uniforms.cobblemonScrollOffset = state.offset;
+        shader.vertexShader = 'uniform vec2 cobblemonScrollOffset;\n' + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+          #include <uv_vertex>
+          #ifdef USE_MAP
+            vMapUv += cobblemonScrollOffset;
+          #endif
+          #ifdef USE_EMISSIVEMAP
+            vEmissiveMapUv += cobblemonScrollOffset;
+          #endif
+        `);
+      };
+      material.onBeforeRender = function (...args) {
+        const time = getModelTextureTime(state.viewer);
+        state.offset.value[0] = (time * scrolling.speedU) % 1;
+        state.offset.value[1] = (time * scrolling.speedV) % 1;
+        previousRender.apply(this, args);
+      };
+      material.needsUpdate = true;
+    }
+  });
+}
+
 function configureModelMaterials(viewer) {
   // Cobblemon's normal entityCutout pass culls back faces throughout the
   // model, including inverted outline shells. Override Blockbench's exported
@@ -144,6 +272,8 @@ function configureModelMaterials(viewer) {
       }
     }
   });
+  configureTextureInterpolation(viewer);
+  configureTextureScrolling(viewer);
 }
 
 async function applyModelPlayback(viewer, mode) {

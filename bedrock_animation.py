@@ -297,7 +297,8 @@ def append_animations(document, accessor, bones, rotations, animations, poser, r
                 component_lengths[id(animation)] = _length(animation)
     for clip in clips:
         lengths = [component_lengths[id(animation)] for _, animation in clip['components']]
-        lengths += [len(layer['frames']) / layer['fps'] for layer in animated_layers]
+        # Single-frame scrolling layers only need a clock, not a frame period.
+        lengths += [len(layer['frames']) / layer['fps'] for layer in animated_layers if len(layer['frames']) > 1]
         # A common period keeps flame/overlay frames continuous across loops.
         periods = [Fraction(length).limit_denominator(120) for length in lengths if length > 0]
         duration = max(lengths, default=2)

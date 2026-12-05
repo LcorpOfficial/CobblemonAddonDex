@@ -20,6 +20,13 @@ evolutions, spawn information and model previews.
 
 A new addon selection may take a few seconds to load the first time.
 
+Animated texture layers with `"interpolation": true` blend smoothly between
+frames in the browser, including the last-to-first transition when looping.
+Layers without that setting keep their frame-by-frame animation. After changing
+a resolver, refresh the site's data/models to update the preview.
+Layers can also scroll using `"scrolling": {"speedU": 0.2, "speedV": 0.2}`.
+Scrolling supports either direction and continues across body-animation loops.
+
 ## Run locally on Windows
 
 Install **Python 3.12+**, **Git** and **Node.js**, with each available on your PATH.
