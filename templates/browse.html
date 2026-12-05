@@ -6,7 +6,7 @@
   <h1>Browse Dex Entries</h1>
   <form action="{{ url_for('browse') }}" method="get" class="search-form combo-search-form" autocomplete="off" data-combo-search-form>
     <div class="combo-search-main">
-      <input name="q" type="search" value="{{ query }}" placeholder="Filter by species, form, type, ability, move, drop, or region" data-live-search-target="browse-search-suggestions">
+      <input name="q" type="search" value="{{ query }}" placeholder="Filter by name, dex number, form, type, ability, move, drop, or region" data-live-search-target="browse-search-suggestions">
       <button type="submit">Apply</button>
       <a class="share-btn" href="{{ url_for('browse') }}">Reset</a>
     </div>

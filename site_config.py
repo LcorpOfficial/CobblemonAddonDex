@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import re
 import tomllib
+from social_links import SocialLink, load_social_links
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class SiteConfig:
     logo_path: Path | None = None
     theme_color: str = "#152134"
     colors: dict[str, str] = field(default_factory=dict)
+    socials: tuple[SocialLink, ...] = ()
 
 
 def load_site_config(directory: Path) -> SiteConfig:
@@ -24,8 +26,8 @@ def load_site_config(directory: Path) -> SiteConfig:
     try:
         with path.open("rb") as source:
             document = tomllib.load(source)
-        if document.keys() - {"site", "colors"}:
-            raise ValueError("Supported sections are [site] and [colors].")
+        if document.keys() - {"site", "colors", "socials"}:
+            raise ValueError("Supported sections are [site], [colors], and [socials].")
         site = document.get("site", {})
         colors = document.get("colors", {})
         if not isinstance(site, dict) or not isinstance(colors, dict):
@@ -56,7 +58,8 @@ def load_site_config(directory: Path) -> SiteConfig:
             if not logo_path.is_relative_to(directory.resolve()) or not logo_path.is_file():
                 raise ValueError(f"site.logo must point to an existing PNG inside {directory}.")
         theme_color = colors.pop("theme", SiteConfig.theme_color)
-        return SiteConfig(**site, logo_path=logo_path, theme_color=theme_color, colors=colors)
+        return SiteConfig(**site, logo_path=logo_path, theme_color=theme_color, colors=colors,
+                          socials=load_social_links(document.get('socials', {})))
     except (ValueError, OSError) as error:
         raise ValueError(f"Invalid site settings in {path}: {error}") from error
 

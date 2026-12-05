@@ -84,9 +84,19 @@
     {% block content %}{% endblock %}
   </main>
 
-  {% if site_footer_text or not site_custom_logo %}
+  {% if site_footer_text or site_socials or not site_custom_logo %}
   <footer class="site-footer">
     {% if site_footer_text %}<p>{{ site_footer_text }}</p>{% endif %}
+    {% if site_socials %}
+    <nav class="footer-socials" aria-label="Social links">
+      {% for social in site_socials %}
+      <a class="footer-social" href="{{ social.url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ social.name }}: {{ social.username }}" title="{{ social.name }}">
+        <img src="{{ url_for('static', filename='icons/social/' ~ social.platform ~ '.svg') }}" width="20" height="20" alt="" aria-hidden="true">
+        <span>{{ social.username }}</span>
+      </a>
+      {% endfor %}
+    </nav>
+    {% endif %}
     {% if not site_custom_logo %}
     Site icon by <a href="https://www.flaticon.com/authors/roundicons-freebies">Roundicons Freebies</a> on <a href="https://www.flaticon.com/">Flaticon</a>.
     {% endif %}

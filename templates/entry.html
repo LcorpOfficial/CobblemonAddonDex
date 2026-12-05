@@ -3,7 +3,6 @@
 {% block body_class %}entry-page{% endblock %}
 {% block body_style %}style="--entry-type-1: {{ entry.type_1_meta.color or '#6ca892' }}; --entry-type-2: {{ entry.type_2_meta.color or entry.type_1_meta.color or '#6ca892' }};"{% endblock %}
 {% block content %}
-{% if base_only %}<p class="addon-notice">No enabled addon changes this Pokémon. Showing base Cobblemon data.</p>{% endif %}
 {% set forms_list = forms if forms is defined and forms else [entry] %}
 {% macro battle_reference(section, id, name, description) -%}
   {% set href = dictionary_entry_url(section, id) %}
@@ -42,24 +41,35 @@
 {%- endmacro %}
 <article class="entry">
   <div class="entry-header">
+    {% if neighbors.previous %}
+    <a class="entry-neighbor entry-neighbor--previous" href="{{ url_for('dex_entry', entry_slug=neighbors.previous.species_slug) }}" rel="prev" aria-label="Previous Pokémon: {{ neighbors.previous.species_display_name }}">
+      <span aria-hidden="true">‹</span><span><span class="muted">#{{ neighbors.previous.dex_number }}</span> {{ neighbors.previous.species_display_name }}</span>
+    </a>
+    {% else %}<span class="entry-neighbor entry-neighbor--previous is-empty" aria-hidden="true"></span>{% endif %}
     <div class="entry-header-top">
+      <p class="entry-dex">#{{ entry.dex_number }}</p>
       <h1>{{ entry.species_display_name }}{% if not entry.form_is_base %} <span class="muted">({{ entry.form_name }})</span>{% endif %}</h1>
       {% if entry.region %}
         <a class="entry-header-region region-badge" href="{{ url_for('browse', q=entry.region, scope='region') }}">{{ entry.region }}</a>
       {% endif %}
     </div>
-    <p class="statline share-actions">
-      <button
-        type="button"
-        class="share-btn"
-        data-copy-link-btn
-        data-copy-url="{{ request.url }}"
-      >
-        Copy Link to Clipboard
-      </button>
-      <span class="share-feedback" data-copy-feedback aria-live="polite"></span>
-    </p>
+    {% if neighbors.next %}
+    <a class="entry-neighbor entry-neighbor--next" href="{{ url_for('dex_entry', entry_slug=neighbors.next.species_slug) }}" rel="next" aria-label="Next Pokémon: {{ neighbors.next.species_display_name }}">
+      <span><span class="muted">#{{ neighbors.next.dex_number }}</span> {{ neighbors.next.species_display_name }}</span><span aria-hidden="true">›</span>
+    </a>
+    {% else %}<span class="entry-neighbor entry-neighbor--next is-empty" aria-hidden="true"></span>{% endif %}
   </div>
+
+  {% if base_only %}<p class="addon-notice">No enabled addon changes this Pokémon. Showing base Cobblemon data.</p>{% endif %}
+
+  <dialog class="copy-confirmation" data-copy-dialog aria-labelledby="copy-confirmation-title">
+    <form method="dialog">
+      <svg data-copy-success width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg>
+      <h2 id="copy-confirmation-title" data-copy-dialog-message>Copied to clipboard!</h2>
+      <p data-copy-dialog-detail>The link to this Pokémon is ready to share.</p>
+      <button type="submit" class="share-btn" autofocus>Done</button>
+    </form>
+  </dialog>
 
   <section class="entry-top-grid">
     <section class="panel entry-visual-panel">
@@ -98,6 +108,10 @@
         </div>
         <div class="entry-id-block">
           <div class="entry-id-row">
+            <button type="button" class="share-btn entry-share-btn" data-copy-link-btn data-copy-url="{{ request.url }}" aria-label="Copy link to this Pokémon" title="Copy link">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3h7v7M21 3 10 14M10 5H4v15h15v-6"/></svg>
+            </button>
+            <span class="shiny-status" data-copy-feedback aria-live="polite"></span>
             {% if entry.model_url %}
               <div id="entry-idle-controls" class="entry-model-anim-controls is-loading" aria-hidden="false">
                 <button type="button" class="entry-model-anim-btn" data-animation-prev aria-label="Previous idle animation" disabled>◀</button>
@@ -105,7 +119,6 @@
                 <button type="button" class="entry-model-anim-btn" data-animation-next aria-label="Next idle animation" disabled>▶</button>
               </div>
             {% endif %}
-            <p class="entry-dex">#{{ entry.dex_number }}</p>
           </div>
         </div>
       </div>
@@ -178,7 +191,7 @@
           <div class="stat-row">
             <span class="stat-name">{{ stat.name | replace('Special Attack', 'Sp. Atk') | replace('Special Defense', 'Sp. Def') | replace('Sp. Attack', 'Sp. Atk') | replace('Sp. Defense', 'Sp. Def') }}</span>
             <span class="stat-value">{{ stat.value }}</span>
-            <div class="stat-bar"><span style="width: {{ stat.percent }}%"></span></div>
+            <div class="stat-bar"><span style="width: {{ stat.percent }}%; --stat-color: {{ stat.color }}"></span></div>
           </div>
         {% endfor %}
       </div>

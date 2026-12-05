@@ -42,7 +42,7 @@ preflight() {
     source /etc/os-release
     [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || die "This installer targets Ubuntu 24.04 LTS."
     SOURCE_DIR="$(realpath -e -- "$SOURCE_DIR")"
-    for required in app.py addon_data.py addon_metadata.py dictionary_query.py dictionary_items.py item_lore.py item_recipes.py precache.py view_cache.py site_config.py site.example.toml static/data/item-tags/1.21.1.json requirements-production.txt deploy/digitalocean/common.sh; do
+    for required in app.py addon_data.py addon_metadata.py dictionary_query.py dictionary_items.py item_lore.py item_recipes.py precache.py view_cache.py site_config.py social_links.py site.example.toml static/data/item-tags/1.21.1.json requirements-production.txt deploy/digitalocean/common.sh; do
         [[ -f "$SOURCE_DIR/$required" ]] || die "Invalid release folder: missing $required"
     done
     if [[ -n "$ADDONS_FROM" ]]; then

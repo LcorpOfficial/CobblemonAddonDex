@@ -55,6 +55,9 @@ Addon authors can describe custom mechanics using [Dictionary metadata](docs/dic
 Dictionary searches support queries such as `flag:slicing type:grass` and
 `-flag:contact`; flag badges open the matching search. Missing item descriptions
 fall back to translated lore from item or Filament definitions.
+Dex searches also accept exact numbers such as `77`, `#077`, and `dex:77`.
+The Evolution scope matches complete families; leave its query blank to find
+Pokémon that can still evolve. Entry navigation follows National Dex order.
 Item pages include Minecraft-style recipe diagrams and links to the Pokémon/forms
 that can use the item. **Find drops** opens the matching Pokémon drop filter.
 
@@ -91,6 +94,12 @@ available colors; footer text is plain text.
 Set `allow_addon_selection = false` under `[site]` to hide the Addons menu and
 keep all installed addons enabled for everyone. Saved browser selections are ignored,
 and the API blocks selection changes. The default is `true`.
+
+Footer links go in a `[socials]` table. Each platform accepts one URL, a list of
+URLs, or `{ url = "https://...", label = "Display name" }`. Icons are bundled;
+labels come from URL handles/project slugs. Use `label` for Discord server names
+or YouTube channel IDs that cannot identify a readable username from the URL.
+See [site.example.toml](site.example.toml) for all supported platforms.
 
 Restart the site after editing. On a Droplet, run
 `sudo systemctl restart cobblemon-addon-dex`. Git ignores `custom/`, and deployment

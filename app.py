@@ -658,6 +658,7 @@ def inject_site_constants() -> Dict[str, str]:
         "site_short_name": SITE_CONFIG.short_name,
         "site_description": SITE_CONFIG.description,
         "site_footer_text": SITE_CONFIG.footer_text,
+        "site_socials": SITE_CONFIG.socials,
         "site_custom_logo": SITE_CONFIG.logo_path is not None,
         "site_theme_color": SITE_CONFIG.theme_color,
         "site_colors": SITE_CONFIG.colors,
@@ -3123,6 +3124,7 @@ def _build_stat_rows(row: Dict[str, str]) -> Tuple[List[Dict[str, Any]], int]:
                 "name": name,
                 "value": value,
                 "percent": percent,
+                "color": f'hsl({round(max(0, min(value, 255)) / 255 * 120)} 70% 55%)',
             }
         )
     return stat_rows, total
@@ -3433,7 +3435,7 @@ def normalize_row(
     return entry
 
 
-def _prepare_search_cache(entry: Dict[str, Any]) -> None:
+def _prepare_search_cache(entry: Dict[str, Any], family_terms=()) -> None:
     move_tokens: List[str] = [entry.get("moves", "")]
     for bucket in [
         "moves_level_items",
@@ -3484,7 +3486,38 @@ def _prepare_search_cache(entry: Dict[str, Any]) -> None:
     }
     search_map = {scope: _build_search_scope(parts) for scope, parts in field_parts.items()}
     search_map["all"] = _merge_search_scopes(list(search_map.values()))
+    if family_terms:
+        search_map["evolution"] = _build_search_scope([entry.get("evolution_methods", ""), *family_terms])
     entry["_search"] = search_map
+
+
+def _evolution_family_terms(entries):
+    graph, names = defaultdict(set), defaultdict(set)
+    for entry in entries:
+        species = entry['species_id']
+        names[species].update(str(entry.get(key) or '') for key in (
+            'species_id', 'species_name', 'species_display_name'))
+        for evolution in entry.get('evolutions', []):
+            target = evolution.get('target_species_id') or _norm_lookup_id(evolution.get('target_species_name', ''))
+            if target:
+                graph[species].add(target)
+                graph[target].add(species)
+    families, visited = {}, set()
+    for species in names:
+        if species in visited:
+            continue
+        family, pending = set(), [species]
+        while pending:
+            member = pending.pop()
+            if member in family:
+                continue
+            family.add(member)
+            pending.extend(graph[member] - family)
+        visited.update(family)
+        terms = tuple(sorted({name for member in family for name in names.get(member, ()) if name}))
+        for member in family:
+            families[member] = terms
+    return families
 
 
 def _attach_evolution_relations(entries: List[Dict[str, Any]]) -> None:
@@ -3928,8 +3961,9 @@ def _normalize_dataset(dataset):
         _attach_spawn_member_links(entries)
         _attach_evolution_relations(entries)
         _attach_interaction_links(entries)
+        families = _evolution_family_terms(entries)
         for entry in entries:
-            _prepare_search_cache(entry)
+            _prepare_search_cache(entry, families.get(entry['species_id'], ()))
         entries.sort(key=lambda e: ((e.get("species_display_name") or e["species_name"]), e["form_name"]))
     finally:
         sightings.INDEX_CONTEXT.reset(token)
@@ -4000,6 +4034,11 @@ def find_entries(
     selected = [s for s in (scopes or []) if s in SEARCH_SCOPES]
     if not selected or "all" in selected:
         selected = ["all"]
+
+    number = re.fullmatch(r'(?:#|dex:\s*)?0*(\d+)', cleaned, re.I)
+    if number and any(scope in selected for scope in ('all', 'name')):
+        exact = [entry for entry in entries if _first_int(entry.get('dex_number')) == int(number[1])]
+        return exact if limit is None or limit <= 0 else exact[:limit]
 
     matches: List[Tuple[int, int, Dict[str, Any]]] = []
     for index, entry in enumerate(entries):
@@ -4605,6 +4644,9 @@ def browse():
     combo_filters = _parse_combo_filters(request.args)
     has_combo_filters = _has_combo_filters(combo_filters)
     sort_state = _parse_browse_sort(request.args)
+    family_search = bool(query.strip()) and "evolution" in selected_scopes
+    if family_search:
+        all_entries = load_entries(include_base=True)
     entries = all_entries if combo_filters["include_forms"] else _base_species_entries(all_entries)
     if query.strip():
         entries = find_entries(query, entries, selected_scopes, limit=None)
@@ -4707,6 +4749,7 @@ def dex_entry(entry_slug: str):
             selected_form_slug=selected["form_slug"],
             base_only=selected["species_id"] not in current_dataset().visible_species,
             dictionary_entry_url=_dictionary_entry_url,
+            neighbors=_entry_neighbors(by_species_slug, selected['species_slug']),
         )
 
     form_entry = by_entry_slug.get(entry_slug)
@@ -4714,6 +4757,17 @@ def dex_entry(entry_slug: str):
         return redirect(url_for("dex_entry", entry_slug=form_entry["species_slug"], form=form_entry["form_slug"]), code=302)
 
     abort(404)
+
+
+def _entry_neighbors(groups, species_slug):
+    species = sorted((forms[0] for forms in groups.values()), key=lambda entry: (
+        _first_int(entry.get('dex_number')) is None, _first_int(entry.get('dex_number')) or 0,
+        entry['species_display_name'].casefold(), entry['species_slug']))
+    position = next(index for index, entry in enumerate(species) if entry['species_slug'] == species_slug)
+    return {
+        'previous': species[position-1] if position else None,
+        'next': species[position+1] if position+1 < len(species) else None,
+    }
 
 
 @app.route("/api/search")

@@ -13,6 +13,21 @@ footer_text = ""
 # Set false to hide the Addons menu and always use all installed addons.
 allow_addon_selection = true
 
+[socials]
+# Use a URL, multiple URLs, or { url = "https://...", label = "Display name" }.
+# Labels default to the username, channel handle, or project slug in the URL.
+# modrinth = ["https://modrinth.com/datapack/your-pack", "https://modrinth.com/resourcepack/your-other-pack"]
+# discord = { url = "https://discord.gg/your-invite", label = "Our community" }
+# x = "https://x.com/yourname"
+# youtube = "https://www.youtube.com/@yourname"
+# patreon = "https://www.patreon.com/yourname"
+# facebook = "https://www.facebook.com/yourname"
+# instagram = "https://www.instagram.com/yourname"
+# kofi = "https://ko-fi.com/yourname"
+# bluesky = "https://bsky.app/profile/yourname.bsky.social"
+# deviantart = "https://www.deviantart.com/yourname"
+# threads = "https://www.threads.net/@yourname"
+
 [colors]
 # Uncomment any colors you want to change. Use quoted six-digit hex colors.
 # bg = "#0f1722"

@@ -292,10 +292,29 @@ function setupShinyToggles() {
     let active = false;
     let pending = null;
     let restoring = false;
+    let frame = null;
+
+    const holdCurrentFrame = () => {
+      if (!frame && viewer.loaded && typeof viewer.toDataURL === "function") {
+        try {
+          frame = document.createElement("img");
+          frame.src = viewer.toDataURL("image/png");
+          frame.className = "shiny-transition-frame";
+          frame.alt = "";
+          frame.setAttribute("aria-hidden", "true");
+          viewer.parentElement.appendChild(frame);
+        } catch {
+          frame?.remove();
+          frame = null;
+        }
+      }
+      viewer.style.opacity = "0";
+    };
 
     const showModel = (shiny) => {
       pending = shiny;
       button.disabled = true;
+      holdCurrentFrame();
       viewer._poseFrameRevision = (viewer._poseFrameRevision || 0) + 1;
       viewer.setAttribute("aria-busy", "true");
       primeViewerIdleControls(viewer);
@@ -309,7 +328,7 @@ function setupShinyToggles() {
       showModel(!active);
     });
 
-    viewer.addEventListener("load", () => {
+    viewer.addEventListener("model-preview-ready", () => {
       if (pending === null) return;
       active = pending;
       pending = null;
@@ -317,6 +336,9 @@ function setupShinyToggles() {
       button.setAttribute("aria-pressed", String(active));
       button.title = active ? "Show regular appearance" : "Show shiny appearance";
       viewer.removeAttribute("aria-busy");
+      viewer.style.opacity = "";
+      frame?.remove();
+      frame = null;
       if (status) status.textContent = restoring ? "Could not change the preview. Previous appearance restored."
         : active ? "Shiny appearance." : "Regular appearance.";
     });
@@ -425,6 +447,7 @@ function setupModelViewers() {
 
   const configureViewer = (viewer) => {
     const applyAnimation = async () => {
+      const source = viewer.getAttribute("src");
       configureModelMaterials(viewer);
       const availableAnimations = Array.isArray(viewer.availableAnimations)
         ? viewer.availableAnimations.map((name) => String(name)).filter(Boolean)
@@ -437,7 +460,10 @@ function setupModelViewers() {
       const mode = (viewer.dataset.modelPlay || "play").toLowerCase();
       setupViewerIdleControls(viewer, idleAnimations, mode);
       await applyModelPlayback(viewer, mode);
-      if (viewer.dataset.modelSrc && viewer.isConnected) {
+      if (!viewer.dataset.modelSrc) {
+        await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+      }
+      if (viewer.isConnected && viewer.getAttribute("src") === source) {
         viewer.dispatchEvent(new Event("model-preview-ready"));
       }
     };
@@ -839,11 +865,16 @@ if (scopeAll && scopeSpecific.length) {
 
 const copyLinkButton = document.querySelector("[data-copy-link-btn]");
 const copyFeedback = document.querySelector("[data-copy-feedback]");
+const copyDialog = document.querySelector("[data-copy-dialog]");
 
 async function copyTextToClipboard(text) {
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return true;
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Retain the local copy fallback when browser permissions block the API.
+    }
   }
   const area = document.createElement("textarea");
   area.value = text;
@@ -864,9 +895,18 @@ async function copyTextToClipboard(text) {
 }
 
 if (copyLinkButton) {
+  copyDialog?.addEventListener("close", () => copyLinkButton.focus());
   copyLinkButton.addEventListener("click", async () => {
     const url = copyLinkButton.dataset.copyUrl || window.location.href;
     const ok = await copyTextToClipboard(url);
+    if (copyDialog && typeof copyDialog.showModal === "function") {
+      copyDialog.dataset.copyState = ok ? "success" : "error";
+      copyDialog.querySelector("[data-copy-dialog-message]").textContent = ok
+        ? "Copied to clipboard!" : "Could not copy the link.";
+      copyDialog.querySelector("[data-copy-dialog-detail]").textContent = ok
+        ? "The link to this Pokémon is ready to share." : "Please copy the address from your browser.";
+      if (!copyDialog.open) copyDialog.showModal();
+    }
     if (copyFeedback) {
       copyFeedback.textContent = ok ? "Copied." : "Copy failed.";
       window.setTimeout(() => {
