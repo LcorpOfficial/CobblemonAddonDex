@@ -381,6 +381,12 @@ body.entry-page::after {
   -webkit-backdrop-filter: blur(10px);
 }
 
+/* The blurred hero creates a stacking context above which menus cannot escape. */
+.hero:has(.combo-picker[open]) {
+  position: relative;
+  z-index: 60;
+}
+
 .hero.compact {
   padding: 1rem 1.25rem;
 }
@@ -570,6 +576,10 @@ body.entry-page::after {
 .combo-picker {
   position: relative;
   min-width: 0;
+}
+
+.combo-picker[open] {
+  z-index: 51;
 }
 
 .combo-picker summary {

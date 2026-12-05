@@ -4361,6 +4361,27 @@ def _first_int(value: Any) -> int | None:
         return None
 
 
+DEX_REGION_ORDER = {region: rank for rank, region in enumerate((
+    "kanto", "johto", "hoenn", "sinnoh", "unova", "kalos", "alola", "galar", "hisui", "paldea",
+))}
+
+
+def _entry_dex_sort_key(entry, descending=False):
+    """Keep regional dex sequences together when their numbers overlap."""
+    region_id = str(entry.get("region_id") or "").rsplit(":", 1)[-1].strip().casefold()
+    region_name = str(entry.get("region") or "").strip().casefold()
+    rank = DEX_REGION_ORDER.get(region_id, DEX_REGION_ORDER.get(region_name))
+    if rank is not None:
+        region = (0, -rank if descending else rank, "")
+    elif region_id or region_name:
+        region = (1, 0, region_name or region_id)
+    else:
+        region = (2, 0, "")
+    number = _first_int(entry.get("dex_number"))
+    ordered_number = -(number or 0) if descending else (number or 0)
+    return (number is None, region, ordered_number, _entry_name_sort_key(entry), entry.get("species_slug", ""))
+
+
 def _type_sort_component(value: Any, descending: bool, missing_group: int) -> Tuple[int, int, str]:
     key = _norm_lookup_id(value)
     if not key:
@@ -4396,15 +4417,7 @@ def _sort_entries(entries: List[Dict[str, Any]], sort_state: Dict[str, str]) -> 
         return sorted(entries, key=bst_key)
 
     if sort_key == "dex":
-        def dex_key(entry: Dict[str, Any]) -> Tuple[int, int, Tuple[str, int, str]]:
-            dex_number = _first_int(entry.get("dex_number"))
-            missing_rank = 1 if dex_number is None else 0
-            ordered_number = dex_number or 0
-            if descending:
-                ordered_number = -ordered_number
-            return (missing_rank, ordered_number, _entry_name_sort_key(entry))
-
-        return sorted(entries, key=dex_key)
+        return sorted(entries, key=lambda entry: _entry_dex_sort_key(entry, descending))
 
     return sorted(entries, key=_entry_name_sort_key, reverse=descending)
 
@@ -4760,9 +4773,7 @@ def dex_entry(entry_slug: str):
 
 
 def _entry_neighbors(groups, species_slug):
-    species = sorted((forms[0] for forms in groups.values()), key=lambda entry: (
-        _first_int(entry.get('dex_number')) is None, _first_int(entry.get('dex_number')) or 0,
-        entry['species_display_name'].casefold(), entry['species_slug']))
+    species = _sort_entries([forms[0] for forms in groups.values()], {"key": "dex", "dir": "asc"})
     position = next(index for index, entry in enumerate(species) if entry['species_slug'] == species_slug)
     return {
         'previous': species[position-1] if position else None,
