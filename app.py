@@ -3105,17 +3105,17 @@ def _to_int(value: Any) -> int:
 
 
 def _stat_color(value: int) -> str:
-    # Calibrate color to useful stat strengths, independently of bar length.
-    stops = ((1, 0, 55), (90, 60, 55), (120, 85, 50),
-             (150, 120, 45), (200, 210, 55), (255, 220, 50))
+    # Keep low stats red through 30; 200+ stats use a bright cyan blue.
+    stops = ((1, 232, 48, 48), (30, 232, 48, 48), (90, 221, 221, 60),
+             (120, 142, 217, 38), (150, 34, 195, 34), (200, 69, 205, 255))
     value = max(1, value)
     for lower, upper in zip(stops, stops[1:]):
         if value <= upper[0]:
             fraction = (value - lower[0]) / (upper[0] - lower[0])
-            hue = round(lower[1] + (upper[1] - lower[1]) * fraction)
-            lightness = round(lower[2] + (upper[2] - lower[2]) * fraction)
-            return f'hsl({hue} 70% {lightness}%)'
-    return f'hsl({stops[-1][1]} 70% {stops[-1][2]}%)'
+            color = tuple(round(start + (end - start) * fraction)
+                          for start, end in zip(lower[1:], upper[1:]))
+            return f'rgb({color[0]} {color[1]} {color[2]})'
+    return f'rgb({stops[-1][1]} {stops[-1][2]} {stops[-1][3]})'
 
 
 def _build_stat_rows(row: Dict[str, str]) -> Tuple[List[Dict[str, Any]], int]:
